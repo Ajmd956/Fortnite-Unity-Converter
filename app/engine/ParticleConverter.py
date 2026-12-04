@@ -416,6 +416,91 @@ def scripted_emitter_spec(loader, system, em, seconds):
     }
 
 
+PLACEHOLDER_LIFETIME = 2.0
+PLACEHOLDER_SPRITE_CM = 50.0
+PLACEHOLDER_DEFAULT_COUNT = 32
+PLACEHOLDER_MAX_COUNT = 200
+
+
+def _float(v, default=0.0):
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return default
+
+
+def _box(bounds):
+    """An emitter's fixed bounds as (min, max) in cm, or None when the asset does not hold a usable box."""
+    if not isinstance(bounds, dict) or bounds.get("IsValid") is False:
+        return None
+    lo, hi = bounds.get("Min"), bounds.get("Max")
+    if not isinstance(lo, dict) or not isinstance(hi, dict):
+        return None
+    a = [_float(lo.get(k)) for k in "XYZ"]
+    b = [_float(hi.get(k)) for k in "XYZ"]
+    if all(abs(y - x) < 1e-6 for x, y in zip(a, b)):
+        return None
+    return [min(x, y) for x, y in zip(a, b)], [max(x, y) for x, y in zip(a, b)]
+
+
+def gpu_placeholder_spec(loader, system, handle, version):
+    """A GPU emitter whose cook kept only the compiled GPU shader, built from what the asset still stores: its renderers
+    (material or mesh), whether it simulates in local space, its fixed bounds as the area particles spread over, and its
+    particle allocation as the particle count. Lifetime and size are guesses, so it is reported as a placeholder."""
+    import NiagaraPorter
+    from types import SimpleNamespace
+    name = handle["Name"]
+    renderers = []
+    for src_index, (rtype, props) in enumerate(NiagaraPorter.renderer_exports(system, SimpleNamespace(version=version))):
+        if not props.get("bIsEnabled", True):
+            continue
+        try:
+            rs = renderer_spec(loader, name, rtype, props)
+        except Exception as ex:
+            note("MISSING", name + ": a " + rtype + " of this GPU emitter could not be read (" + type(ex).__name__ + ": " + str(ex) + ")")
+            continue
+        if rs["type"] not in ("Sprite", "Mesh", "Decal"):
+            note("UNSUPPORTED", name + ": " + rs["type"] + " renderer of a GPU emitter is not drawn in its placeholder")
+            continue
+        rs["srcIndex"] = src_index
+        renderers.append(rs)
+    if not renderers:
+        return None
+    life = PLACEHOLDER_LIFETIME
+    mode = str(version.get("AllocationMode") or "").split("::")[-1]
+    stored = int(_float(version.get("PreAllocationCount")))
+    count = min(stored if stored > 0 else PLACEHOLDER_DEFAULT_COUNT, PLACEHOLDER_MAX_COUNT)
+    mods = {"lifetime": {"min": life, "max": life}}
+    sprite = renderers[0]["type"] != "Mesh"
+    if sprite:
+        s = PLACEHOLDER_SPRITE_CM
+        mods["spriteSize"] = {"min": xyz([s, s, 0.0]), "max": xyz([s, s, 0.0])}
+    else:
+        mods["meshScale"] = {"min": xyz([1.0, 1.0, 1.0]), "max": xyz([1.0, 1.0, 1.0])}
+    fixed = bool(version.get("bFixedBounds")) or "Fixed" in str(version.get("CalculateBoundsMode"))
+    box = _box(version.get("FixedBounds")) if fixed else None
+    if box is not None:
+        mods["position"] = {"min": xyz(box[0]), "max": xyz(box[1])}
+    kept = ["renderers: " + ", ".join(r["type"] for r in renderers),
+            ("particle count " + str(count) + (" from the stored allocation" if stored > 0 else " (not stored, default)")),
+            ("spread over its fixed bounds " + str([round(x) for x in box[0]]) + " to " + str([round(x) for x in box[1]]) + " cm") if box is not None else "no usable bounds, spawns at its origin",
+            "local space" if bool(version.get("bLocalSpace", False)) else "world space"]
+    note("INFERRED", name + ": GPU emitter placeholder, its simulation lives only in the GPU shader so its real spawn, motion, size and colour could not be read. Built from what the asset stores (" + "; ".join(kept) +
+         "). Guessed: lifetime " + str(life) + " s, " + ("sprite size " + str(int(PLACEHOLDER_SPRITE_CM)) + " cm" if sprite else "mesh scale 1") + ", spawn rate " + str(round(count / life, 1)) + " per second" + (" (allocation mode " + mode + ")" if mode else ""))
+    return {
+        "name": name,
+        "local": bool(version.get("bLocalSpace", False)),
+        "maxAlive": count,
+        "placeholder": True,
+        "loop": {"duration": {"min": life, "max": life}, "delay": None, "delayEnabled": False, "delayFirstOnly": False,
+                 "behavior": "Infinite"},
+        "spawn": [{"type": "Rate", "time": 0.0, "amount": None, "rate": {"min": count / life, "max": count / life}}],
+        "modules": mods,
+        "renderers": renderers,
+        "unhandledModules": [],
+    }
+
+
 def run_system(source, path, out, name, scripts=None, seconds=6.0):
     """A Niagara system as a prefab spec: stateless emitters from their module settings, the rest from a replay."""
     import NiagaraPorter
@@ -449,7 +534,19 @@ def run_system(source, path, out, name, scripts=None, seconds=6.0):
         if spec is not None:
             emitters.append(spec)
     emitters += list(stateless.values())
+    placed = set()
+    for handle, version in getattr(system, "placeholders", []):
+        try:
+            spec = gpu_placeholder_spec(loader, system, handle, version)
+        except Exception as ex:
+            note("MISSING", handle["Name"] + ": the GPU placeholder could not be built (" + type(ex).__name__ + ": " + str(ex) + ")")
+            continue
+        if spec is not None:
+            emitters.append(spec)
+            placed.add(handle["Name"])
     for s in skipped:
+        if s["emitter"] in placed:
+            continue
         note("UNSUPPORTED", s["emitter"] + ": not converted (" + str(s["why"]) + ")")
     for gname, zeros in getattr(system, "gpu", []):
         note("INFERRED", gname + ": a GPU emitter, built from its CPU scripts (Unreal runs it on the GPU)" +

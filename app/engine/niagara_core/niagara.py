@@ -983,6 +983,7 @@ class System:
         self.handles = props.get("EmitterHandles") or []
         self.emitters, self.skipped = [], []        # skipped: (emitter name, why)
         self.gpu = []                               # (GPU emitter name, what its scripts ask that answers zeros): run on their CPU scripts
+        self.placeholders = []                      # (handle, version) of GPU emitters whose cook kept only the GPU shader: built from what is still stored
         self.approximate = []                       # the stateless emitters: played from their settings, the engine's random draws apart
         for index, handle in enumerate(self.handles):
             if not handle.get("bIsEnabled", True):
@@ -1016,6 +1017,8 @@ class System:
                 if gpu and "no compiled script" in why:
                     why += self.stored(version, handle)
                 self.skipped.append((handle["Name"], why))
+                if gpu and "no compiled script" in why:
+                    self.placeholders.append((handle, version))
                 continue
             if gpu:
                 self.gpu.append((handle["Name"], sorted(self.unanswered - before)))
