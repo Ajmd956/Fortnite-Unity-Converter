@@ -1678,6 +1678,12 @@ public static partial class PorterPropBuilder
     static void ColorRange(object dist, out Color mn, out Color mx)
     {
         var d = D(dist);
+        if (!d.ContainsKey("values") && d.ContainsKey("min"))
+        {
+            mn = Col(d["min"]);
+            mx = Col(d.ContainsKey("max") ? d["max"] : d["min"]);
+            return;
+        }
         var v = L(d["values"]);
         mn = Col(v[0]);
         mx = Col(v[v.Count - 1]);
