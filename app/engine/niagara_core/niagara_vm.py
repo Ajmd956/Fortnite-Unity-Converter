@@ -154,7 +154,24 @@ def _kinds(name):
 
 
 def decode(code, functions):
-    """The program as a list of (name, ...) tuples. functions: (inputs, outputs) per external function."""
+    """The program as a list of (name, ...) tuples. functions: (inputs, outputs) per external function.
+    When the bytecode can't be read, the error says where it went wrong: the instruction, its byte offset,
+    the instructions before it and the bytes around it, so the decoder can be fixed against that build."""
+    trail = []
+    try:
+        return _decode(code, functions, trail)
+    except Unsupported as ex:
+        if not trail:
+            raise
+        offset, name = trail[-1]
+        lo, hi = max(0, offset - 48), min(len(code), offset + 16)
+        raise Unsupported("%s [instruction %d (%s) at byte %d of %d; the %d before it: %s; bytes %d to %d: %s; %d external function(s) listed: %s]" % (
+            ex, len(trail), name, offset, len(code), min(8, len(trail) - 1),
+            ", ".join("%s@%d" % (n, o) for o, n in trail[-9:-1]), lo, hi,
+            bytes(code[lo:hi]).hex(" "), len(functions), ", ".join("%d in/%d out" % f for f in functions[:6]))) from None
+
+
+def _decode(code, functions, trail):
     program, at, size = [], 0, len(code)
 
     def u8():
@@ -168,10 +185,13 @@ def decode(code, functions):
         return u8() | (u8() << 8)
 
     while True:
+        begin = at
         op = u8()
         if op >= len(OPS):
+            trail.append((begin, "opcode %d" % op))
             raise Unsupported("opcode %d" % op)
         name = OPS[op]
+        trail.append((begin, name))
         if name == "done":
             break
         kinds = _kinds(name)
