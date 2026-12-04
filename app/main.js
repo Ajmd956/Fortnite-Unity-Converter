@@ -2017,15 +2017,30 @@ async function swapShaderScriptsForDlls(outDir) {
   } catch (e) {}
 }
 
+function stripParticleScripts(outDir) {
+  for (const n of ['Editor', 'Scripts']) {
+    try {
+      fs.rmSync(path.join(outDir, n), { recursive: true, force: true })
+      fs.rmSync(path.join(outDir, n + '.meta'), { force: true })
+    } catch (e) {}
+  }
+}
+
 async function buildBlueprintPrefabs(made, outDir, rootName) {
   const built = new Set()
   const exe = findUnityNow()
   if (!exe) {
+    if (rootName === 'Particle Conversions') {
+      stripParticleScripts(outDir)
+      send('engine:log', '\nNo Unity editor was found, so the prefab was not built. Set the Unity Editor in App Settings, Installation, then convert again. No scripts are added to the ' + rootName + ' folder.\n')
+      return built
+    }
     send('engine:log', '\nNo Unity editor was found, so the prefab was not built here. Copy the ' + rootName + ' folder into your Unity project and it builds there. To build it here, set the Unity Editor in App Settings, Installation.\n')
     return built
   }
   send('engine:state', { running: true, label: 'Building prefab in Unity' })
   const particle = rootName === 'Particle Conversions'
+  const copyHint = particle ? 'Fix the Unity editor path in App Settings and convert again.' : 'Copy the ' + rootName + ' folder into your Unity project instead.'
   const headless = particle ? 'PorterParticleHeadless' : 'PorterHeadlessBuild'
   const proj = path.join(os.tmpdir(), particle ? 'porter_particle_build_project' : 'porter_blueprint_build_project')
   const log = path.join(proj, 'blueprint_build.log')
@@ -2044,7 +2059,7 @@ async function buildBlueprintPrefabs(made, outDir, rootName) {
       await unity(['-createProject', proj])
       if (stopped) return built
       if (!fs.existsSync(path.join(proj, 'ProjectSettings', 'ProjectVersion.txt'))) {
-        send('engine:log', 'Unity could not create the build project, so the prefab was not built here. Copy the ' + rootName + ' folder into your Unity project instead. Unity log: ' + log + '\n')
+        send('engine:log', 'Unity could not create the build project, so the prefab was not built here. ' + copyHint + ' Unity log: ' + log + '\n')
         return built
       }
     }
@@ -2081,7 +2096,7 @@ async function buildBlueprintPrefabs(made, outDir, rootName) {
     }
     if (!fs.existsSync(verdictFile)) {
       const errors = lines.filter(l => /error CS\d+/.test(l)).slice(0, 8)
-      send('engine:log', 'Unity did not finish building the prefab' + (res.error ? ' (' + res.error + ')' : '') + '. Copy the ' + rootName + ' folder into your Unity project instead and it builds there. Unity log: ' + log + '\n' + errors.map(l => l + '\n').join(''))
+      send('engine:log', 'Unity did not finish building the prefab' + (res.error ? ' (' + res.error + ')' : '') + '. ' + (particle ? 'Check the Unity log below and convert again.' : 'Copy the ' + rootName + ' folder into your Unity project instead and it builds there.') + ' Unity log: ' + log + '\n' + errors.map(l => l + '\n').join(''))
       return built
     }
     for (const line of fs.readFileSync(verdictFile, 'utf8').split(/\r?\n/)) {
@@ -2126,12 +2141,14 @@ async function buildBlueprintPrefabs(made, outDir, rootName) {
       send('engine:log', 'Unity built ' + built.size + ' of ' + made.length + ' prefab(s). The converted folders hold the prefab, materials, shaders, textures, meshes and their .meta files, with no scripts. Drag each converted folder and the Shared folder into your Unity project\'s Assets.\n')
       return built
     }
-    for (const n of particle ? ['Editor', 'Scripts', 'Shared'] : ['Editor', 'Scripts']) {
+    for (const n of particle ? ['Shared'] : ['Editor', 'Scripts']) {
       syncTree(path.join(projRoot, n), path.join(outDir, n), x => /\.meta$/i.test(x))
     }
-    send('engine:log', 'Unity built ' + built.size + ' of ' + made.length + ' prefab(s). The prefab and its materials are saved in the ' + rootName + ' folder with their .meta files inside the folders.\n')
+    send('engine:log', 'Unity built ' + built.size + ' of ' + made.length + ' prefab(s). The prefab and its materials are saved in the ' + rootName + ' folder with their .meta files inside the folders.' + (particle && built.size < made.length ? ' The ones that were not built are listed above; no scripts were added to the folder.' : '') + '\n')
   } catch (e) {
     send('engine:log', 'The Unity build stopped: ' + (e && e.message ? e.message : e) + '\n')
+  } finally {
+    if (particle) stripParticleScripts(outDir)
   }
   return built
 }
@@ -2283,7 +2300,7 @@ async function runPropQueue(paths, payload, flag, outDir, rootName) {
   busy = false
   send('engine:state', { running: false, label: '' })
   if (made.length) send('convert:done', { shaders: made, total: queue.length, built: builtAll })
-  send('engine:log', '\nfinished: ' + converted + ' of ' + queue.length + ' converted\n' + (converted ? (builtAll ? 'The prefab is already built. Copy the ' + rootName + ' folder into your Unity project\'s Assets.\n' : 'Copy the ' + rootName + ' folder into your Unity project\'s Assets. Unity builds the prefab by itself.\n') : ''))
+  send('engine:log', '\nfinished: ' + converted + ' of ' + queue.length + ' converted\n' + (converted ? (builtAll ? 'The prefab is already built. Copy the ' + rootName + ' folder into your Unity project\'s Assets.\n' : (rootName === 'Particle Conversions' ? 'The prefab was not built, see the messages above. No scripts were added to the ' + rootName + ' folder.\n' : 'Copy the ' + rootName + ' folder into your Unity project\'s Assets. Unity builds the prefab by itself.\n')) : ''))
   if (!converted && !stopped) {
     const notice = noticeFor(kinds)
     if (notice) send('app:notice', notice)
