@@ -157,21 +157,25 @@ def decode(code, functions):
     """The program as a list of (name, ...) tuples. functions: (inputs, outputs) per external function.
     When the bytecode can't be read, the error says where it went wrong: the instruction, its byte offset,
     the instructions before it and the bytes around it, so the decoder can be fixed against that build."""
-    trail = []
-    try:
-        return _decode(code, functions, trail)
-    except Unsupported as ex:
-        if not trail:
-            raise
-        offset, name = trail[-1]
-        lo, hi = max(0, offset - 48), min(len(code), offset + 16)
-        raise Unsupported("%s [instruction %d (%s) at byte %d of %d; the %d before it: %s; bytes %d to %d: %s; %d external function(s) listed: %s]" % (
-            ex, len(trail), name, offset, len(code), min(8, len(trail) - 1),
-            ", ".join("%s@%d" % (n, o) for o, n in trail[-9:-1]), lo, hi,
-            bytes(code[lo:hi]).hex(" "), len(functions), ", ".join("%d in/%d out" % f for f in functions[:6]))) from None
+    failures = []
+    for width in (2, 1):
+        trail = []
+        try:
+            return _decode(code, functions, trail, width)
+        except Unsupported as ex:
+            failures.append((trail[-1][0] if trail else -1, width, ex, trail))
+    offset, width, ex, trail = max(failures, key=lambda f: (f[0], f[1]))
+    if not trail:
+        raise ex
+    name = trail[-1][1]
+    lo, hi = max(0, offset - 48), min(len(code), offset + 16)
+    raise Unsupported("%s [instruction %d (%s) at byte %d of %d, function number read as %d byte(s); the %d before it: %s; bytes %d to %d: %s; %d external function(s) listed: %s]" % (
+        ex, len(trail), name, offset, len(code), width, min(8, len(trail) - 1),
+        ", ".join("%s@%d" % (n, o) for o, n in trail[-9:-1]), lo, hi,
+        bytes(code[lo:hi]).hex(" "), len(functions), ", ".join("%d in/%d out" % f for f in functions[:6]))) from None
 
 
-def _decode(code, functions, trail):
+def _decode(code, functions, trail, width=2):
     program, at, size = [], 0, len(code)
 
     def u8():
@@ -209,7 +213,7 @@ def _decode(code, functions, trail):
             types = u8()
             program.append((name, u16(), (bool(types & 1), u16()), u16()))          # set, valid, register
         elif name == "external_func_call":
-            index = u16()
+            index = u16() if width == 2 else u8()
             if index >= len(functions):
                 raise Unsupported("external function %d of %d" % (index, len(functions)))
             inputs, outputs = functions[index]
