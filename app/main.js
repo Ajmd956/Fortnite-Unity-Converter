@@ -549,24 +549,33 @@ function ensureIndex(force) {
   return indexLoading
 }
 
+async function readListLines(file) {
+  const raw = []
+  let tail = ''
+  const stream = fs.createReadStream(file, { encoding: 'utf8', highWaterMark: 4 * 1024 * 1024 })
+  for await (const chunk of stream) {
+    const data = tail + chunk
+    let pos = 0
+    for (;;) {
+      const nl = data.indexOf('\n', pos)
+      if (nl < 0) break
+      let line = data.slice(pos, nl)
+      if (line.charCodeAt(line.length - 1) === 13) line = line.slice(0, -1)
+      if (line) raw.push(line)
+      pos = nl + 1
+    }
+    tail = data.slice(pos)
+  }
+  if (tail.charCodeAt(tail.length - 1) === 13) tail = tail.slice(0, -1)
+  if (tail) raw.push(tail)
+  return raw
+}
+
 async function loadIndex() {
   const gen = indexGen
   try {
-    const [text] = await Promise.all([fs.promises.readFile(pathsFile, 'utf8'), loadTypeCache()])
+    const [raw] = await Promise.all([readListLines(pathsFile), loadTypeCache()])
     await yieldLoop()
-    const raw = []
-    let pos = 0
-    while (pos < text.length) {
-      let nl = text.indexOf('\n', pos)
-      if (nl < 0) nl = text.length
-      let line = text.slice(pos, nl)
-      if (line.charCodeAt(line.length - 1) === 13) line = line.slice(0, -1)
-      if (line) {
-        raw.push(line)
-        if (raw.length % CHUNK === 0) await yieldLoop()
-      }
-      pos = nl + 1
-    }
     if (!raw.length || raw[0].startsWith('/')) throw new Error('old list')
     let sorted = true
     for (let i = 1; i < raw.length; i++) {
@@ -617,6 +626,7 @@ async function loadIndex() {
     fileBuiltAt = stamp
   } catch (e) {
     if (gen !== indexGen) return
+    send('engine:log', '[files] could not load the file list: ' + (e && e.message ? e.message : e) + '\n')
     fileIndex = null
     fileDirs = null
     fileContainers = []

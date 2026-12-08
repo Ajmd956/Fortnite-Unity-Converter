@@ -1,5 +1,6 @@
 ## Fixed
 - The Files tab stayed empty after the Fortnite 44.00 update. The game file reader now uses the newest CUE4Parse, the same one Fortnite Porting v4.3.10 updated to for this release, so the new game containers read correctly
+- The Files tab stayed empty even though the file reader listed over 3 million files, when the app could not load the list. The list is now read in pieces so a very large game install fits, and if it still can't be loaded the Output log says why
 - Added the new game types from that CUE4Parse to the Custom profile's Unreal version list
 
 ## Changed
