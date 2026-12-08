@@ -1,14 +1,6 @@
+## Fixed
+- The Files tab stayed empty after the Fortnite 44.00 update. The game file reader now uses the newest CUE4Parse, the same one Fortnite Porting v4.3.10 updated to for this release, so the new game containers read correctly
+- Added the new game types from that CUE4Parse to the Custom profile's Unreal version list
+
 ## Changed
-- Loading bars now match Fortnite Porting: rounded track and fill with the card shadow, and the Home bar glides to each step over 5 seconds
-- Start-up progress follows Fortnite Porting's weighted stages instead of a made-up estimate, so the bar jumps to the right place as each step begins
-- The Files loader matches Fortnite Porting: glowing background, title, percentage and a 400 px bar
-- When the progress is unknown (updating the file list) a spinning ring and the status show instead of a sliding bar
-- Buttons and dialogs match Fortnite Porting: purple gradient main buttons (Get started, Enable, Download, OK), left-aligned dialogs with an icon in the title and buttons on the right, and the same dim backdrop
-- Flat view no longer stops at 1000 files: every match loads as you scroll down, so you can search through all files with the same name
-- Scrollbars match Fortnite Porting: hidden until you hover, then a slim rounded glossy bar that thickens when grabbed
-- Selected files and folders are now a rounded glossy button instead of a purple bar, and search matches are a soft glossy purple pill
-- Fixed the start-up loading bar dropping back to empty whenever the status switched to "Waiting for the API"; it now keeps its place and only moves forward
-- Model Viewer: skeletal meshes are now exported the way Fortnite Porting previews them (no morph targets or sockets), and the retry also drops them, so skeletal meshes should load like other meshes. If one still fails, the error now includes its LOD counts
-- The Output log now shows the Unreal version, Nanite setting and which mappings file the engine loaded (or that none was found) each time it starts
-- Engine registers the same Fortnite-specific game types Fortnite Porting does, so more game files read the way they do there
-- Fixed meshes failing to open after the last update, and turned on the matching setting for skeletal meshes so they read correctly
+- If the file list can't be built, the error now says why, and the Output log shows the file reader's exit code, how many files it found in the game archives and how many it listed

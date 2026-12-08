@@ -94,6 +94,7 @@ object properties in a form that needs a mapping file (.usmap) to be read.
 - You can supply the file yourself: pick it in the profile's Mappings File
   setting, or save it as custom.usmap (or custom.<version>.usmap) in
   Documents\Fortnite Unity Converter\Game Files.
+- If the Files list stays empty after a game update, the Output log shows how many files the helper found and listed, and the error names what stopped it. The helper's game reader is built from CUE4Parse at the commit pinned in app/helper/build-helper.ps1; after a major game update, move that pin to the one Fortnite Porting uses.
 - Without a mapping file the helper still starts and says so. A material that
   needs the mapping file fails with a message that names it, and the log shows the
   helper's own reason for any other failure.

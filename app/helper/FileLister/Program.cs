@@ -256,6 +256,8 @@ try
         lines.Add(filePath + "\t" + ContainerName(file));
     }
 
+    Say("log: " + provider.Files.Count + " files in the game archives, " + lines.Count + " listed");
+
     lines.Sort(StringComparer.OrdinalIgnoreCase);
     var temp = output + ".tmp";
     await File.WriteAllLinesAsync(temp, lines);

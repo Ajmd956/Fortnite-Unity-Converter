@@ -1606,6 +1606,7 @@ ipcMain.handle('files:build', async () => {
       if (line.startsWith('status: ')) send('files:status', line.slice(8))
       else if (line.startsWith('error: ')) error = line.slice(7)
       else if (line.startsWith('done: ')) done = parseInt(line.slice(6), 10) || 0
+      else if (line.startsWith('log: ')) send('engine:log', '[engine] ' + line.slice(5) + '\n')
     }
     let child
     try {
@@ -1620,11 +1621,17 @@ ipcMain.handle('files:build', async () => {
       buf = lines.pop()
       lines.forEach(handle)
     })
-    child.stderr.on('data', () => {})
+    let errTail = ''
+    child.stderr.on('data', d => {
+      errTail = (errTail + d.toString('utf8')).slice(-1500)
+    })
     child.on('error', () => resolve({ ok: false, error: 'spawn' }))
     child.on('close', code => {
       if (buf) handle(buf)
-      resolve(code === 0 && done ? { ok: true, count: done } : { ok: false, error: error || 'failed' })
+      const detail = errTail.trim().replace(/\s+/g, ' ')
+      send('engine:log', '[files] reader exit ' + code + ', files listed ' + done + (error ? ', error: ' + error : '') + (detail ? ', details: ' + detail : '') + '\n')
+      if (code === 0 && done) resolve({ ok: true, count: done })
+      else resolve({ ok: false, error: error || (detail ? 'the file reader stopped (exit ' + code + '): ' + detail.slice(-300) : code === 0 ? 'the file reader found no files to list' : 'the file reader stopped (exit ' + code + ')') })
     })
   })
   buildingFiles = false

@@ -32,7 +32,7 @@ if (-not $dotnetExe) {
 }
 $env:DOTNET_ROOT = Split-Path -Parent $dotnetExe
 
-$cuePin = '8fc9a4ddb1a0b89fe33e283a004b99a6faa46c41'
+$cuePin = 'bd2dc090b490f8ac60441796a756c35ec3f65882'
 $source = Join-Path $here 'CUE4Parse'
 $pinFile = Join-Path $source '.pinned-commit'
 $haveSource = Test-Path -LiteralPath (Join-Path $source 'CUE4Parse\CUE4Parse.csproj')
