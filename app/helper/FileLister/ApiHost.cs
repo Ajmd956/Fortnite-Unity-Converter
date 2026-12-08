@@ -606,7 +606,7 @@ static class DtoGlb
             if (count > 0) prims.Add((material, start, count));
         }
         foreach (var s in lod.Sections)
-            if (s.IsValid && !s.bDisabled) AddRange(s.MaterialIndex, s.FirstIndex, s.NumFaces);
+            if (s.IsValid && !s.IsDisabled) AddRange(s.MaterialIndex, s.FirstIndex, s.NumFaces);
         if (prims.Count == 0) AddRange(-1, 0, lod.Indices.Length / 3);
         if (prims.Count == 0) throw new InvalidDataException("mesh has no triangles");
         bw.Flush();
