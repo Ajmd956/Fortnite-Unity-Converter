@@ -459,13 +459,29 @@ try {
     # The engine, the file browser helper and the npm packages do not depend on each other,
     # so they are built at the same time instead of one after another.
     $pyCmd = 'python -m pip install -q numpy && (python -m PyInstaller --version >nul 2>&1 || python -m pip install -q pyinstaller) && python -m PyInstaller --noconfirm --clean --log-level WARN --onedir --console --name FortniteUnityPorter --distpath engine\bin --workpath build_py --specpath build_py --exclude-module tkinter --exclude-module unittest --exclude-module pydoc --exclude-module doctest --exclude-module sqlite3 --exclude-module xmlrpc --exclude-module lib2to3 --exclude-module curses --exclude-module turtle --exclude-module idlelib engine\FortniteUnityPorter.py'
-    $codes = Invoke-Parallel 'Building the engine, file browser and app parts... this can take a few minutes' 3 88 150 @(
+    $lockFile  = Join-Path $App 'package-lock.json'
+    $stampFile = Join-Path $App 'node_modules\.install-stamp'
+    $want = ''
+    try {
+        $want = (Get-FileHash -LiteralPath (Join-Path $App 'package.json') -Algorithm SHA256).Hash
+        if (Test-Path -LiteralPath $lockFile) { $want += (Get-FileHash -LiteralPath $lockFile -Algorithm SHA256).Hash }
+    } catch {}
+    $have = ''
+    try { if (Test-Path -LiteralPath $stampFile) { $have = ([System.IO.File]::ReadAllText($stampFile)).Trim() } } catch {}
+    $npmCurrent = ($want -ne '') -and ($want -eq $have) -and (Test-Path -LiteralPath (Join-Path $App 'node_modules\electron\dist')) -and (Test-Path -LiteralPath (Join-Path $App 'node_modules\.bin\electron-builder.cmd'))
+    $npmInstall = 'npm install --no-audit --no-fund --prefer-offline --loglevel=error'
+    if (Test-Path -LiteralPath $lockFile) { $npmInstall = 'npm ci --no-audit --no-fund --prefer-offline --loglevel=error' }
+    $jobs = @(
         @{ Name = 'engine'; Cmd = $pyCmd },
-        @{ Name = 'helper'; Cmd = 'powershell -NoProfile -ExecutionPolicy Bypass -File helper\build-helper.ps1' },
-        @{ Name = 'npm';    Cmd = 'npm install --no-audit --no-fund --prefer-offline --loglevel=error' }
+        @{ Name = 'helper'; Cmd = 'powershell -NoProfile -ExecutionPolicy Bypass -File helper\build-helper.ps1' }
     )
+    if (-not $npmCurrent) { $jobs += @{ Name = 'npm'; Cmd = $npmInstall } }
+    $codes = Invoke-Parallel 'Building the engine, file browser and app parts... this can take a few minutes' 3 88 150 $jobs
     if ($codes['engine'] -ne 0) { throw 'FAIL: packaging the engine' }
-    if ($codes['npm'] -ne 0)    { throw 'FAIL: downloading app components' }
+    if (-not $npmCurrent) {
+        if ($codes['npm'] -ne 0) { throw 'FAIL: downloading app components' }
+        try { if ($want -ne '') { [System.IO.File]::WriteAllText($stampFile, $want) } } catch {}
+    }
     $helperCode = $codes['helper']
     Settle 88
 

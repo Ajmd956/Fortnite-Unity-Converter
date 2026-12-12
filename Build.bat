@@ -6,8 +6,8 @@ if not exist "%~dp0app\package.json" goto notsource
 set "KEEP="
 if /i "%~1"=="keep" set "KEEP=-Keep"
 
-start "" powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "%~dp0app\build.ps1" %KEEP%
-exit /b 0
+powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "%~dp0app\build.ps1" %KEEP%
+exit /b %errorlevel%
 
 :notsource
 echo.

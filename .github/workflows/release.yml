@@ -71,7 +71,7 @@ jobs:
             ~\AppData\Local\electron\Cache
             ~\AppData\Local\electron-builder\Cache
             ~\.nuget\packages
-          key: dl-${{ runner.os }}-${{ hashFiles('app/package.json', 'app/helper/FileLister/FileLister.csproj') }}
+          key: dl-${{ runner.os }}-${{ hashFiles('app/package.json', 'app/package-lock.json', 'app/helper/FileLister/FileLister.csproj') }}
           restore-keys: dl-${{ runner.os }}-
 
       - name: Set the app version
@@ -105,7 +105,7 @@ jobs:
         working-directory: app
         shell: bash
         run: |
-          npm install --no-audit --no-fund --prefer-offline --loglevel=error
+          npm ci --no-audit --no-fund --prefer-offline --loglevel=error
           npm run pack
           ls -la dist
 
