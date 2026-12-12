@@ -1,5 +1,6 @@
 #if UNITY_EDITOR
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -26,7 +27,10 @@ public static class PorterDllBuild
             editorBuilder.buildTarget = BuildTarget.StandaloneWindows64;
             editorBuilder.buildTargetGroup = BuildTargetGroup.Standalone;
             editorBuilder.flags = AssemblyBuilderFlags.EditorAssembly;
-            editorBuilder.additionalReferences = new[] { runtimeDll };
+            var refs = new List<string> { runtimeDll };
+            string core = FindEditorCoreModule();
+            if (core != null) refs.Add(core);
+            editorBuilder.additionalReferences = refs.ToArray();
             editorBuilder.buildFinished += (p, m) =>
             {
                 Collect("editor", m);
@@ -41,6 +45,19 @@ public static class PorterDllBuild
             failed = true;
             Finish();
         }
+    }
+
+    // The editor types (EditorWindow, AssetPostprocessor, ...) live in UnityEditor.CoreModule; the UnityEditor facade only
+    // forwards to it, so the compiler needs the real assembly referenced too (error CS1069 otherwise).
+    static string FindEditorCoreModule()
+    {
+        try
+        {
+            string managed = Path.Combine(EditorApplication.applicationContentsPath, "Managed");
+            if (!Directory.Exists(managed)) return null;
+            return Directory.GetFiles(managed, "UnityEditor.CoreModule.dll", SearchOption.AllDirectories).FirstOrDefault();
+        }
+        catch (Exception) { return null; }
     }
 
     static void Watchdog()
