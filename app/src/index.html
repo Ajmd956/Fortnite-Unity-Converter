@@ -152,6 +152,9 @@ input[type=range].sld.hv-seek{flex:1 1 auto;width:auto;min-width:0;}
 .page{display:none;flex:0 1 auto;min-height:0;flex-direction:column;gap:8px;padding:14px 14px 8px;overflow-y:auto;}
 .page.active{display:flex;}
 .notrans .page.fade,.notrans .subpane.fade{animation:none!important;}
+.reduce *,.reduce *::before,.reduce *::after{transition:none!important;}
+.reduce .glow{animation:none!important;opacity:.35;}
+.reduce .sec .ld i,.reduce .fb-link,.reduce .dot.wait{animation:none!important;}
 .page.fade,.subpane.fade{animation:pageIn .5s cubic-bezier(.1,.9,.2,1) both;}
 @keyframes pageIn{from{opacity:0;transform:translateY(100px);}to{opacity:1;transform:none;}}
 .page-title{font-size:12px;color:var(--muted);padding:4px 4px 0;}
@@ -1066,6 +1069,7 @@ body:not([data-tab="files"]) #fileRebuild{display:none;}
         <div class="row-card"><div class="rc-text"><div class="rc-title">Preview Cache</div><div class="rc-desc"><span id="pvCacheSize">Calculating...</span></div></div><div class="rc-ctl"><button class="btn sm" id="pvClear">Clear</button></div></div>
         <div class="sec-head">Display</div>
         <div class="row-card"><div class="rc-text"><div class="rc-title">Tab Transitions</div><div class="rc-desc">Toggles the transition that plays when switching between tabs.</div></div><div class="rc-ctl"><label class="tgl"><input type="checkbox" id="setTransitions"><span class="trk"></span><span class="lbl" data-for="setTransitions">Off</span></label></div></div>
+        <div class="row-card"><div class="rc-text"><div class="rc-title">Reduce Animations</div><div class="rc-desc">Turns off the pulsing glow, blinking indicators and hover fades, and tab transitions. Loading spinners keep turning.</div></div><div class="rc-ctl"><label class="tgl"><input type="checkbox" id="setReduce"><span class="trk"></span><span class="lbl" data-for="setReduce">Off</span></label></div></div>
         <div class="sec-head">Audio</div>
         <div class="row-card"><div class="rc-text"><div class="rc-title">Audio Device</div><div class="rc-desc">The device that should be used for audio playback.</div></div><div class="rc-ctl"><div class="dd" id="ddAudio"><button class="btn dd-btn"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M14,3.23V5.29C16.89,6.15 19,8.83 19,12C19,15.17 16.89,17.84 14,18.7V20.77C18,19.86 21,16.28 21,12C21,7.72 18,4.14 14,3.23M16.5,12C16.5,10.23 15.5,8.71 14,7.97V16C15.5,15.29 16.5,13.76 16.5,12M3,9V15H7L12,20V4L7,9H3Z"/></svg><span class="v"></span><svg class="ch" viewBox="0 0 24 24" fill="currentColor"><path d="M7.41,8.58L12,13.17L16.59,8.58L18,10L12,16L6,10L7.41,8.58Z"/></svg></button><div class="dd-menu"></div></div></div></div>
         <div class="row-card"><div class="rc-text"><div class="rc-title">Volume</div><div class="rc-desc">The output volume used for audio playback.</div></div><div class="rc-ctl"><svg class="vol-ic" id="volIcon" viewBox="0 0 24 24" fill="currentColor"><path d="M14,3.23V5.29C16.89,6.15 19,8.83 19,12C19,15.17 16.89,17.84 14,18.7V20.77C18,19.86 21,16.28 21,12C21,7.72 18,4.14 14,3.23M16.5,12C16.5,10.23 15.5,8.71 14,7.97V16C15.5,15.29 16.5,13.76 16.5,12M3,9V15H7L12,20V4L7,9H3Z"/></svg><div class="sld-wrap"><input type="range" class="sld" id="setVolume" min="0" max="1" step="0.05" value="1"><div class="sld-ticks" id="volTicks"></div></div></div></div>
@@ -2098,7 +2102,7 @@ function playDoneSound() {
 }
 
 let switching = 0
-function transitionsOn() { const on = settings.tabTransitions !== false; document.documentElement.classList.toggle('notrans', !on); return on }
+function transitionsOn() { const on = settings.tabTransitions !== false && !settings.reduceMotion; document.documentElement.classList.toggle('notrans', !on); document.documentElement.classList.toggle('reduce', !!settings.reduceMotion); return on }
 
 // Fortnite Porting style swap: old page drops out, a short blank gap, then the new page fades in.
 function swapActive(items, isTarget, immediate) {
@@ -2278,6 +2282,8 @@ function fillSettings() {
   $('setAutoFnp').checked = !!settings.autoStartFnp
   $('setMinFnp').checked = !!settings.minimizeFnp
   $('setTransitions').checked = settings.tabTransitions !== false
+  $('setReduce').checked = !!settings.reduceMotion
+  transitionsOn()
   $('setCheckUpd').checked = settings.checkUpdates !== false
   $('setPresence').checked = settings.discordPresence !== false
   $('setUseExports').checked = !!settings.useExportsPath
@@ -2842,7 +2848,8 @@ async function buildAudioDD() {
 }
 $('setVolume').oninput = () => { paintVolume(); saveSetting({ volume: parseFloat($('setVolume').value) }) }
 $('setConvSound').onchange = () => saveSetting({ conversionSound: $('setConvSound').checked })
-$('setTransitions').onchange = () => { document.documentElement.classList.toggle('notrans', !$('setTransitions').checked); saveSetting({ tabTransitions: $('setTransitions').checked }) }
+$('setTransitions').onchange = () => { document.documentElement.classList.toggle('notrans', !$('setTransitions').checked || !!settings.reduceMotion); saveSetting({ tabTransitions: $('setTransitions').checked }) }
+$('setReduce').onchange = async () => { await saveSetting({ reduceMotion: $('setReduce').checked }); transitionsOn() }
 $('setPvCache').onchange = () => saveSetting({ previewCache: $('setPvCache').checked })
 $('setPvGrid').onchange = () => saveSetting({ pvGrid: $('setPvGrid').checked })
 const DBL_NAMES = { preview: 'Preview', convert: 'Add to Convert', none: 'Do Nothing' }

@@ -19,6 +19,7 @@ const defaults = {
   profiles: [],
   activeProfile: '',
   tabTransitions: true,
+  reduceMotion: false,
   volume: 1,
   conversionSound: true,
   audioDevice: '',
