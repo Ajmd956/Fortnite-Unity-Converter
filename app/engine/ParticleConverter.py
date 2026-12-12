@@ -525,6 +525,11 @@ def run_system(source, path, out, name, scripts=None, seconds=6.0):
         if em["name"] in stateless:
             spec = stateless.pop(em["name"])
             spec["maxAlive"] = int(em["maxAlive"])
+            # Dynamic Parameters of a stateless emitter come from the replay, like a scripted one's (colour stays with its modules)
+            for rs in spec["renderers"]:
+                if rs["type"] in ("Mesh", "Sprite", "Decal"):
+                    rs["streams"] = stream_spec(em["name"], em, rs)
+                    rs["streams"]["color"] = None
             replayed = replay_position(em)
             if replayed is not None:
                 spec["replayPosition"] = replayed

@@ -2310,7 +2310,9 @@ VIEW_MATRICES = {"WorldToClip": "ViewWorldToClipUE", "WorldToView": "ViewWorldTo
 VIEW_VALUES = {"ViewOrigin": "(_WorldSpaceCameraPos.xzy * 100.0)", "WorldCameraOrigin": "(_WorldSpaceCameraPos.xzy * 100.0)",
                "ViewSizeAndInvSize": "float4(_ScreenParams.xy, 1.0 / _ScreenParams.xy)",
                "BufferSizeAndInvSize": "float4(_ScreenParams.xy, 1.0 / _ScreenParams.xy)",
-               "GameTime": "_Time.y", "RealTime": "_Time.y"}
+               "GameTime": "_Time.y", "RealTime": "_Time.y",
+               # Unreal's default tint is white; replacing it with 0 blacked out every material that multiplies its cube map by it
+               "AmbientCubemapTint": "float4(1.0, 1.0, 1.0, 1.0)"}
 
 CUSTOM_UE_SYMBOLS = re.compile(r"\b(?:ResolvedView|Parameters|GetPrimitiveData|GetMaterialParameters|LWCToFloat|MaterialFloat|Mod|BRANCH|LOOP|UNROLL|FLATTEN|"
                                r"Texture2DSample\w*|TextureCubeSample\w*|GetMaterialSharedSampler|ProcessMaterial\w*|UnpackNormalMap|View_\w+)\b|\bView\s*\.|\bMaterialFloat\d")
@@ -2456,6 +2458,32 @@ def ue_custom_code(code, ow):
         return [], "return (float%s)0;" % ("" if ow == 1 else ow), False
     return decls, code, True
 
+
+PARTICLE_SIZE_HELPERS = """
+struct appdata_porter
+{
+    float4 vertex : POSITION;
+    float4 tangent : TANGENT;
+    float3 normal : NORMAL;
+    float4 texcoord : TEXCOORD0;
+    float4 texcoord1 : TEXCOORD1;
+    float4 texcoord2 : TEXCOORD2;
+    float4 texcoord3 : TEXCOORD3; // x = particle random, yzw = particle centre
+    float4 texcoord4 : TEXCOORD4; // xyz = the vertex's position in the particle mesh
+    fixed4 color : COLOR;
+    UNITY_VERTEX_INPUT_INSTANCE_ID
+};
+
+// How much bigger or smaller this particle is drawn than it was converted: 1 until the particle system or its size is changed.
+float PorterParticleSize(appdata_porter v)
+{
+    if (_PorterParticleStreams < 0.5 || _PorterSizeRef.w < 0.5) return 1.0;
+    float now = length(mul(unity_ObjectToWorld, float4(v.vertex.xyz, 1.0)).xyz - v.texcoord3.yzw);
+    float born = _PorterSizeRef.w < 1.5 ? length(v.texcoord4.xyz * _PorterSizeRef.xyz) : 0.5 * length(_PorterSizeRef.xy);
+    if (_PorterSizeSlot > -0.5) born *= dot(v.texcoord2, step(abs(float4(0.0, 1.0, 2.0, 3.0) - _PorterSizeSlot), 0.5));
+    return born < 0.00001 ? 1.0 : now / born;
+}
+"""
 
 PORTER_DP_HELPERS = """
 float PorterDP1(float b, float s, float4 d, float4 e)
@@ -2937,6 +2965,12 @@ def build(src, entry, name, graph_path, blend=None, two_sided=None):
         o.append("        [Space(6)]")
     if "pstreams" in tr.uses:
         o.append('        [HideInInspector] _PorterParticleStreams ("Particle Streams", Float) = 0')
+    # vertex animation on particles has to be scaled by the particle's size in the shader: Unity hands particle vertices over already
+    # in world space, so the object's scale always reads 1
+    wpo_particle = has_wpo and "pstreams" in tr.uses
+    if wpo_particle:
+        o.append('        [HideInInspector] _PorterSizeRef ("Particle Size Reference", Vector) = (0, 0, 0, 0)')
+        o.append('        [HideInInspector] _PorterSizeSlot ("Particle Size Slot", Float) = -1')
     if bm == "BLEND_Masked":
         o.append('        [HideInInspector] _Cutoff ("Mask Clip", Range(0, 1)) = %s' % pf(clip))
     for i in sorted(tr.dpidx):
@@ -3077,6 +3111,9 @@ def build(src, entry, name, graph_path, blend=None, two_sided=None):
         o.append("        float _PorterParticleStreams;")
     if has_wpo:
         o.append("        float _PorterWpoScale;")
+    if wpo_particle:
+        o.append("        float4 _PorterSizeRef;")
+        o.append("        float _PorterSizeSlot;")
     for i in sorted(tr.dpidx):
         o.append("        float4 _PorterDPSlot%d;" % i)
         if DP_VISIBLE_PREVIEW_DEFAULTS and i in tr.dpdefault:
@@ -3113,7 +3150,10 @@ def build(src, entry, name, graph_path, blend=None, two_sided=None):
     o.append("            INTERNAL_DATA")
     o.append("        };")
     o.append("")
-    o.append("        void vert(inout appdata_full v, out Input o)")
+    if wpo_particle:
+        o.extend("        " + l if l else "" for l in PARTICLE_SIZE_HELPERS.strip("\n").split("\n"))
+        o.append("")
+    o.append("        void vert(inout %s v, out Input o)" % ("appdata_porter" if wpo_particle else "appdata_full"))
     o.append("        {")
     o.append("            UNITY_INITIALIZE_OUTPUT(Input, o);")
     if "pstreams" in tr.uses:
@@ -3140,8 +3180,10 @@ def build(src, entry, name, graph_path, blend=None, two_sided=None):
             if sun_cap:
                 l = l.replace("float3(unity_ObjectToWorld._m03, unity_ObjectToWorld._m23, unity_ObjectToWorld._m13) * 100.0", "float3(0.0, 0.0, 0.0)")
             o.append("            " + l.replace("(float3x3)unity_ObjectToWorld", "wpoMat"))
+        if wpo_particle:
+            o.append("            float porterSize = lerp(1.0, PorterParticleSize(v), _PorterWpoScale);")
         o.append("            float3 wpoUE = %s;" % tr.fit(wpo, 3).e)
-        o.append("            v.vertex.xyz += mul((float3x3)unity_WorldToObject, wpoUE.xzy * 0.01) * lerp(1.0, (wpoLen.x + wpoLen.y + wpoLen.z) / 3.0, _PorterWpoScale);")
+        o.append("            v.vertex.xyz += mul((float3x3)unity_WorldToObject, wpoUE.xzy * 0.01) * lerp(1.0, (wpoLen.x + wpoLen.y + wpoLen.z) / 3.0, _PorterWpoScale)%s;" % (" * porterSize" if wpo_particle else ""))
     o.append("        }")
     o.append("")
     if unlit:

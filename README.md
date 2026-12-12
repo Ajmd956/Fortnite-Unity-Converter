@@ -182,6 +182,10 @@ the .propreport.txt next to each system):
   emitters are built from their CPU scripts.
 - Meshes or materials that are missing from the export are named.
 
+Vertex animation (World Position Offset) on particles follows the size of the
+effect: scale the prefab or change its Start Size and the movement scales with
+it. Turn "Scale Vertex" off on a material to keep Unreal's fixed distance.
+
 Every Particle System renderer gets Max Particle Size 555 (Unity's default of 0.5 made particles shrink when the camera came close).
 
 Material instance overrides: blend mode, shading model, two-sided and mask clip set on the material instance are read, so an instance that overrides its parent (for example translucent to opaque) converts as in Unreal. Masked shaders get a hidden Mask Clip value.

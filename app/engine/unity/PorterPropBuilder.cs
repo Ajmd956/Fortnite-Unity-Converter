@@ -822,18 +822,10 @@ public static partial class PorterPropBuilder
 
     static void BuildForces(ParticleSystem ps, Dictionary<string, object> mod, string name)
     {
-        Vector3 fmin = Vector3.zero, fmax = Vector3.zero;
-        bool any = false;
-        foreach (string key in new string[] { "gravity", "acceleration" })
-        {
-            if (!mod.ContainsKey(key) || mod[key] == null) continue;
-            Vector3 a, b;
-            VecRange(mod[key], out a, out b);
-            fmin += P(a) * CmToM;
-            fmax += P(b) * CmToM;
-            any = true;
-        }
-        if (!any) return;
+        Vector3 fmin, fmax;
+        if (!ForceRange(mod, out fmin, out fmax)) return;
+        // with drag the forces are part of the velocity curve (BuildVelocity), so that drag slows them as it does in Unreal
+        if (DragOf(mod) > 0f) return;
         var f = ps.forceOverLifetime;
         f.enabled = true;
         f.space = ParticleSystemSimulationSpace.Local;
@@ -865,9 +857,13 @@ public static partial class PorterPropBuilder
 
     static void BuildVelocity(ParticleSystem ps, Dictionary<string, object> mod, float lmin, float lmax, string name)
     {
-        if (!mod.ContainsKey("velocity") || mod["velocity"] == null) return;
-        Vector3 vmin, vmax;
-        VecRange(mod["velocity"], out vmin, out vmax);
+        bool hasVelocity = mod.ContainsKey("velocity") && mod["velocity"] != null;
+        float drag = DragOf(mod);
+        Vector3 fmin, fmax;
+        bool hasForce = ForceRange(mod, out fmin, out fmax);
+        if (!hasVelocity && !(drag > 0f && hasForce)) return;
+        Vector3 vmin = Vector3.zero, vmax = Vector3.zero;
+        if (hasVelocity) VecRange(mod["velocity"], out vmin, out vmax);
         Vector3 a = P(vmin) * CmToM, b = P(vmax) * CmToM;
         if (mod.ContainsKey("velocityScale") && mod["velocityScale"] != null)
         {
@@ -880,19 +876,13 @@ public static partial class PorterPropBuilder
         var vel = ps.velocityOverLifetime;
         vel.enabled = true;
         vel.space = ParticleSystemSimulationSpace.Local;
-        float drag = 0f;
-        if (mod.ContainsKey("drag") && mod["drag"] != null)
-        {
-            float d1, d2;
-            ScalarRange(mod["drag"], 0, out d1, out d2);
-            drag = (d1 + d2) * 0.5f;
-        }
         if (drag > 0f)
         {
             float life = (lmin + lmax) * 0.5f;
-            vel.x = DragCurve(a.x, b.x, drag, life);
-            vel.y = DragCurve(a.y, b.y, drag, life);
-            vel.z = DragCurve(a.z, b.z, drag, life);
+            Vector3 ta = fmin / drag, tb = fmax / drag;
+            vel.x = DragCurve(a.x, b.x, ta.x, tb.x, drag, life);
+            vel.y = DragCurve(a.y, b.y, ta.y, tb.y, drag, life);
+            vel.z = DragCurve(a.z, b.z, ta.z, tb.z, drag, life);
             log.Add("UNVERIFIED " + name + ": drag " + drag.ToString("0.###") + " applied as exponential velocity decay exp(-drag*age); Niagara's exact stateless drag formula is not confirmed");
         }
         else
@@ -1016,7 +1006,33 @@ public static partial class PorterPropBuilder
         log.Add("APPROX " + name + ": ribbon renderer built as the Trails module in Ribbon mode (one ribbon joining the particles in birth order, width over the trail from the replay, stretched UVs); Niagara's ribbon IDs, UV tiling and twist are not carried");
     }
 
-    static ParticleSystem.MinMaxCurve DragCurve(float v0a, float v0b, float drag, float life)
+    static float DragOf(Dictionary<string, object> mod)
+    {
+        if (!mod.ContainsKey("drag") || mod["drag"] == null) return 0f;
+        float a, b;
+        ScalarRange(mod["drag"], 0, out a, out b);
+        return Mathf.Max(0f, (a + b) * 0.5f);
+    }
+
+    // gravity plus acceleration in Unity axes, m/s^2
+    static bool ForceRange(Dictionary<string, object> mod, out Vector3 fmin, out Vector3 fmax)
+    {
+        fmin = Vector3.zero;
+        fmax = Vector3.zero;
+        bool any = false;
+        foreach (string key in new string[] { "gravity", "acceleration" })
+        {
+            if (!mod.ContainsKey(key) || mod[key] == null) continue;
+            Vector3 a, b;
+            VecRange(mod[key], out a, out b);
+            fmin += P(a) * CmToM;
+            fmax += P(b) * CmToM;
+            any = true;
+        }
+        return any;
+    }
+
+    static ParticleSystem.MinMaxCurve DragCurve(float v0a, float v0b, float ta, float tb, float drag, float life)
     {
         var ca = new AnimationCurve();
         var cb = new AnimationCurve();
@@ -1025,8 +1041,8 @@ public static partial class PorterPropBuilder
         {
             float t = i / (float)steps;
             float f = Mathf.Exp(-drag * life * t);
-            ca.AddKey(t, v0a * f);
-            cb.AddKey(t, v0b * f);
+            ca.AddKey(t, (v0a - ta) * f + ta);
+            cb.AddKey(t, (v0b - tb) * f + tb);
         }
         return new ParticleSystem.MinMaxCurve(1f, ca, cb);
     }
@@ -1195,6 +1211,7 @@ public static partial class PorterPropBuilder
         Vector3 orient = Vector3.zero;
         bool orientRange = false;
         bool hasOrient = false;
+        bool randomOrient = false;
         if (mod.ContainsKey("meshOrientation"))
             hasOrient = SafeVecMid(mod["meshOrientation"], out orient, out orientRange) && orient.sqrMagnitude > 1e-6f;
         if (faced)
@@ -1208,7 +1225,9 @@ public static partial class PorterPropBuilder
         else
         {
             pr.alignment = ParticleSystemRenderSpace.Local;
-            if (hasOrient)
+            // with no renderer rotation on top, Unity can pick each particle's orientation from the range itself
+            randomOrient = hasOrient && orientRange && rot.sqrMagnitude < 1e-6f;
+            if (hasOrient && !randomOrient)
             {
                 q = PorterBlueprintSetup.RotatorToQuaternion(orient.y, orient.z, orient.x) * q;
                 log.Add("UNVERIFIED " + name + ": initial mesh orientation (roll, pitch, yaw) " + orient.ToString() + " applied before the renderer mesh rotation" + (orientRange ? "; it is a random range in Unreal, the middle of the range is used" : ""));
@@ -1220,6 +1239,16 @@ public static partial class PorterPropBuilder
         main.startRotationX = euler.x;
         main.startRotationY = euler.y;
         main.startRotationZ = euler.z;
+        if (randomOrient)
+        {
+            // roll, pitch, yaw ranges as Unity X, Z, Y (yaw turns the other way, see RotatorToQuaternion)
+            Vector3 a, b;
+            VecRange(mod["meshOrientation"], out a, out b);
+            main.startRotationX = new ParticleSystem.MinMaxCurve(a.x * Mathf.Deg2Rad, b.x * Mathf.Deg2Rad);
+            main.startRotationY = new ParticleSystem.MinMaxCurve(-b.z * Mathf.Deg2Rad, -a.z * Mathf.Deg2Rad);
+            main.startRotationZ = new ParticleSystem.MinMaxCurve(a.y * Mathf.Deg2Rad, b.y * Mathf.Deg2Rad);
+            log.Add("APPROX " + name + ": each particle gets its own orientation from the range (roll, pitch, yaw) " + a.ToString("0.#") + " to " + b.ToString("0.#"));
+        }
         Vector3 ms = r.ContainsKey("meshScale") && r["meshScale"] != null ? P(V3(r["meshScale"])) : Vector3.one;
         Vector3 modScale = Vector3.one;
         bool scaleRange = false;
@@ -1262,7 +1291,7 @@ public static partial class PorterPropBuilder
             log.Add("NOT APPLIED " + name + ": mesh locked axis " + V3(r["lockedAxis"]).ToString() + " (Unity has no locked axis for mesh particles)");
         if (r.ContainsKey("pivotOffset") && V3(r["pivotOffset"]).sqrMagnitude > 0.0001f)
             log.Add("NOT APPLIED " + name + ": mesh renderer pivot offset " + V3(r["pivotOffset"]).ToString());
-        if (mod.ContainsKey("dynamicParams") && mod["dynamicParams"] != null)
+        if (mod.ContainsKey("dynamicParams") && mod["dynamicParams"] != null && !(r.ContainsKey("streams") && r["streams"] != null && L(D(r["streams"])["dp"]).Count > 0))
             log.Add("NOT APPLIED " + name + ": dynamic material parameters (shader keeps its default values)");
         log.Add("UNVERIFIED " + name + ": mesh particle orientation uses the same axis mapping as the sky dome meshes");
     }
@@ -1495,7 +1524,29 @@ public static partial class PorterPropBuilder
                 randStream = true;
             }
         }
-        if (slot > 0)
+        bool wantSize = false;
+        foreach (var sm in shared)
+            if (sm.HasProperty("_PorterSizeRef")) wantSize = true;
+        Vector4 sizeRef = Vector4.zero;
+        float sizeSlot = -1f;
+        if (wantSize)
+        {
+            sizeRef = SizeReference(ps, pr);
+            var sol = ps.sizeOverLifetime;
+            if (sizeRef.w > 0.5f && sol.enabled)
+            {
+                if (!sol.separateAxes && slot < 4)
+                {
+                    slotCurves[slot] = sol.size;
+                    sizeSlot = slot;
+                    slot++;
+                }
+                else log.Add("APPROX " + name + ": no Custom Data slot for the size curve, so vertex animation also grows and shrinks with the particle's size over its life");
+            }
+            if (sizeRef.w < 0.5f) log.Add("NOT APPLIED " + name + ": vertex animation cannot follow this renderer's particle size");
+            pr.enableGPUInstancing = false;
+        }
+        if (slot > 0 || wantSize)
         {
             cd.SetMode(ParticleSystemCustomData.Custom2, ParticleSystemCustomDataMode.Vector);
             cd.SetVectorComponentCount(ParticleSystemCustomData.Custom2, 4);
@@ -1511,8 +1562,15 @@ public static partial class PorterPropBuilder
             ParticleSystemVertexStream.Custom1XYZW,
             ParticleSystemVertexStream.Tangent
         };
-        if (slot > 0) streams.Insert(streams.Count - 1, ParticleSystemVertexStream.Custom2XYZW);
-        if (randStream) streams.Insert(streams.Count - 1, ParticleSystemVertexStream.StableRandomX);
+        if (slot > 0 || wantSize) streams.Insert(streams.Count - 1, ParticleSystemVertexStream.Custom2XYZW);
+        if (randStream || wantSize) streams.Insert(streams.Count - 1, ParticleSystemVertexStream.StableRandomX);
+        if (wantSize)
+        {
+            // TEXCOORD3 = random + particle centre, TEXCOORD4 = vertex position in the mesh
+            streams.Insert(streams.Count - 1, ParticleSystemVertexStream.Center);
+            streams.Insert(streams.Count - 1, ParticleSystemVertexStream.UV3);
+            streams.Insert(streams.Count - 1, ParticleSystemVertexStream.UV4);
+        }
         pr.SetActiveVertexStreams(streams);
         var copies = new Material[shared.Length];
         for (int i = 0; i < shared.Length; i++) copies[i] = StreamCopy(shared[i], name);
@@ -1526,7 +1584,7 @@ public static partial class PorterPropBuilder
                 var sv2 = dpSlot[kv.Key];
                 if (cm.HasProperty(sp)) cm.SetVector(sp, sv2);
                 else if (sv2.x >= 0f || sv2.y >= 0f || sv2.z >= 0f || sv2.w >= 0f)
-                    log.Add("CHECK " + name + ": material " + cm.name + " has no " + sp + ", convert its shader again with this version so Dynamic Parameter " + kv.Key + " follows the particle");
+                    log.Add("CHECK " + name + ": material " + cm.name + " has no " + sp + ", Dynamic Parameter " + kv.Key + " does nothing: the part of the Unreal material that reads it (for example refraction) was not converted");
                 EditorUtility.SetDirty(cm);
             }
         }
@@ -1534,6 +1592,8 @@ public static partial class PorterPropBuilder
         {
             if (cm.HasProperty("_PorterAgeSlot")) cm.SetFloat("_PorterAgeSlot", ageSlot);
             if (cm.HasProperty("_PorterRandSlot")) cm.SetFloat("_PorterRandSlot", randSlot);
+            if (cm.HasProperty("_PorterSizeRef")) cm.SetVector("_PorterSizeRef", sizeRef);
+            if (cm.HasProperty("_PorterSizeSlot")) cm.SetFloat("_PorterSizeSlot", sizeSlot);
             EditorUtility.SetDirty(cm);
         }
         if (slot > 0) log.Add("STREAMS " + name + ": " + slot + " per-particle value(s) sent to the shader in Custom Data 2 (dynamic parameters" + (ageSlot >= 0f ? ", particle age" : "") + (randSlot >= 0f && !randStream ? ", particle random" : "") + "), the rest set as fixed values on the material copy");
@@ -1557,6 +1617,65 @@ public static partial class PorterPropBuilder
             k.outTangent = outT;
             c.MoveKey(i, k);
         }
+    }
+
+    static float StartValue(ParticleSystem.MinMaxCurve c)
+    {
+        return c.mode == ParticleSystemCurveMode.TwoConstants ? (c.constantMin + c.constantMax) * 0.5f : c.constant;
+    }
+
+    // What the particle's size was converted as: xyz, and w = 1 for a mesh, 2 for a billboard, 0 when it cannot be measured.
+    static Vector4 SizeReference(ParticleSystem ps, ParticleSystemRenderer pr)
+    {
+        var main = ps.main;
+        var size = new Vector3(Mathf.Abs(StartValue(main.startSizeX)), Mathf.Abs(StartValue(main.startSizeY)), Mathf.Abs(StartValue(main.startSizeZ)));
+        if (pr.renderMode == ParticleSystemRenderMode.Mesh)
+            return BakeMeshPositions(pr) ? new Vector4(size.x, size.y, size.z, 1f) : Vector4.zero;
+        if ((pr.renderMode == ParticleSystemRenderMode.Billboard || pr.renderMode == ParticleSystemRenderMode.HorizontalBillboard) && pr.pivot.sqrMagnitude < 1e-6f)
+            return new Vector4(size.x, size.y, size.z, 2f);
+        return Vector4.zero;
+    }
+
+    // Copies each particle mesh with every vertex's own position in UV3 and UV4, which the shader compares with where the vertex is drawn.
+    static bool BakeMeshPositions(ParticleSystemRenderer pr)
+    {
+        var meshes = new Mesh[pr.meshCount];
+        int count = pr.GetMeshes(meshes);
+        if (count == 0) return false;
+        string dir = specFolder + "/ParticleMeshes";
+        if (!AssetDatabase.IsValidFolder(dir)) AssetDatabase.CreateFolder(specFolder, "ParticleMeshes");
+        var baked = new Mesh[count];
+        for (int i = 0; i < count; i++)
+        {
+            Mesh src = meshes[i];
+            if (src == null) return false;
+            if (src.name.EndsWith("_pivot"))
+            {
+                baked[i] = src;
+                continue;
+            }
+            string path = dir + "/" + Safe(src.name) + "_pivot.asset";
+            var copy = AssetDatabase.LoadAssetAtPath<Mesh>(path);
+            bool fresh = copy == null;
+            if (fresh) copy = UnityEngine.Object.Instantiate(src);
+            else EditorUtility.CopySerialized(src, copy);
+            copy.name = Safe(src.name) + "_pivot";
+            var v = copy.vertices;
+            var xy = new Vector2[v.Length];
+            var z = new Vector2[v.Length];
+            for (int k = 0; k < v.Length; k++)
+            {
+                xy[k] = new Vector2(v[k].x, v[k].y);
+                z[k] = new Vector2(v[k].z, 0f);
+            }
+            copy.uv3 = xy;
+            copy.uv4 = z;
+            if (fresh) AssetDatabase.CreateAsset(copy, path);
+            else EditorUtility.SetDirty(copy);
+            baked[i] = copy;
+        }
+        pr.SetMeshes(baked);
+        return true;
     }
 
     static Material StreamCopy(Material src, string emitter)

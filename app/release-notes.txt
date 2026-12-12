@@ -1,7 +1,9 @@
 ## Fixed
-- The Files tab stayed empty after the Fortnite 44.00 update. The game file reader now uses the newest CUE4Parse, the same one Fortnite Porting v4.3.10 updated to for this release, so the new game containers read correctly
-- The Files tab stayed empty even though the file reader listed over 3 million files, when the app could not load the list. The list is now read in pieces so a very large game install fits, and if it still can't be loaded the Output log says why
-- Added the new game types from that CUE4Parse to the Custom profile's Unreal version list
+- Vertex animation (WPO) on converted particles now follows the effect's size: scale the prefab or change Start Size and the movement scales with it
+- Materials that multiply their cube map by Unreal's ambient cubemap tint were reading it as black. It now reads white, Unreal's default
+- Mesh particles with a random starting orientation in Unreal all pointed the same way. Each one now gets its own, unless the renderer also rotates the mesh
+- Drag now slows gravity and acceleration as well as the starting velocity on stateless emitters
+- Stateless emitters now send their Dynamic Parameters to the shader
 
 ## Changed
-- If the file list can't be built, the error now says why, and the Output log shows the file reader's exit code, how many files it found in the game archives and how many it listed
+- Convert a particle system again to get these fixes
