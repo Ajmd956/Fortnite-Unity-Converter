@@ -98,7 +98,7 @@ input[type=range].sld.hv-seek{flex:1 1 auto;width:auto;min-width:0;}
 .dot.on{background:var(--ok);box-shadow:0 0 8px #3ddc9755;}
 
 
-.home{flex:1;display:grid;grid-template-rows:minmax(max-content,1fr) 8px minmax(max-content,2fr) 16px minmax(0,2fr);padding:16px;min-height:0;overflow-y:auto;}
+.home{flex:1;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(max-content,1fr) 8px minmax(max-content,2fr) 16px minmax(0,2fr);padding:16px;min-height:0;overflow-y:auto;}
 .home-top{grid-row:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0;}
 .home-title{font-family:'SF Pro Display','SF Pro Text',sans-serif;font-size:40px;font-weight:600;color:#DDD8F0;}
 .home-title b{color:var(--cyan);font-weight:600;}
@@ -122,7 +122,7 @@ input[type=range].sld.hv-seek{flex:1 1 auto;width:auto;min-width:0;}
 .home-h{font-family:'SF Pro Display','SF Pro Text',sans-serif;font-size:20px;font-weight:600;color:var(--text);}
 .home-cards{display:flex;gap:16px;width:100%;}
 .news-card{position:relative;flex:1;min-width:0;display:flex;flex-direction:column;gap:16px;margin:8px;padding:0 0 16px;background:linear-gradient(var(--card),var(--card2));border-radius:16px;box-shadow:var(--card-shadow);}
-.news-img{height:auto;aspect-ratio:16/9;min-height:150px;max-height:28vh;flex:none;border-radius:16px 16px 0 0;overflow:hidden;display:flex;align-items:center;justify-content:center;background:radial-gradient(circle at 50% 120%,#953bf855,#953bf800 70%),linear-gradient(#1D1B24,#16141E);}
+.news-img{height:auto;aspect-ratio:16/9;min-width:0;min-height:150px;max-height:28vh;flex:none;border-radius:16px 16px 0 0;overflow:hidden;display:flex;align-items:center;justify-content:center;background:radial-gradient(circle at 50% 120%,#953bf855,#953bf800 70%),linear-gradient(#1D1B24,#16141E);}
 .news-img{position:relative;}
 .news-img img{width:64px;height:64px;}
 .news-img.pic>img:not(.ly){display:none;}
@@ -2510,7 +2510,7 @@ function renderNews() {
     grid.appendChild(c)
   })
   limitNewsRows()
-  if (window.ResizeObserver) new ResizeObserver(limitNewsRows).observe(grid)
+  if (window.ResizeObserver) new ResizeObserver(() => requestAnimationFrame(limitNewsRows)).observe(grid)
   fillNewsPics()
 }
 function limitNewsRows() {
