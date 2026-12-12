@@ -3366,7 +3366,7 @@ ipcMain.handle('shell:open', async (_e, target) => {
   } catch (e) { return 'Not found' }
   return shell.openPath(target)
 })
-const EXTERNAL_OK = ['https://github.com/halfuwu', 'https://halfheart.dev', 'https://discord.gg/FortnitePorting']
+const EXTERNAL_OK = ['https://github.com/Ajmd956/Fortnite-Unity-Converter', 'https://github.com/halfuwu', 'https://halfheart.dev', 'https://discord.gg/FortnitePorting']
 ipcMain.handle('shell:external', (_e, url) => {
   if (typeof url !== 'string' || !EXTERNAL_OK.some(ok => url === ok || url.startsWith(ok + '/'))) return false
   shell.openExternal(url)
