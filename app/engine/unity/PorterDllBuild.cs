@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Text;
 using UnityEditor;
 using UnityEditor.Compilation;
@@ -18,6 +19,7 @@ public static class PorterDllBuild
     static AssemblyBuilder editorBuilder;
     static double started;
     static bool finished;
+    static bool useModules;
 
     static void StartEditor(string editorDll, string[] editorFiles, string runtimeDll)
     {
@@ -30,9 +32,13 @@ public static class PorterDllBuild
             var refs = new List<string> { runtimeDll };
             string core = FindManagedDll("UnityEditor.CoreModule.dll");
             if (core != null) refs.Add(core);
-            // EditorWindow derives from ScriptableObject, which lives in UnityEngine.CoreModule (error CS0012 without it).
-            string engine = FindManagedDll("UnityEngine.CoreModule.dll");
-            if (engine != null && !refs.Contains(engine)) refs.Add(engine);
+            bool editorModules = useModules && UseEngineModules(editorBuilder);
+            if (!editorModules)
+            {
+                // EditorWindow derives from ScriptableObject, which lives in UnityEngine.CoreModule (error CS0012 without it).
+                string engine = FindManagedDll("UnityEngine.CoreModule.dll");
+                if (engine != null && !refs.Contains(engine)) refs.Add(engine);
+            }
             editorBuilder.additionalReferences = refs.ToArray();
             editorBuilder.buildFinished += (p, m) =>
             {
@@ -63,6 +69,33 @@ public static class PorterDllBuild
         catch (Exception) { return null; }
     }
 
+    // The default references hold the combined UnityEngine.dll, so adding UnityEngine.CoreModule.dll on top gives error CS0433
+    // (the same type in both). Asking for the separate engine modules instead avoids the clash.
+    static bool UseEngineModules(AssemblyBuilder builder)
+    {
+        try
+        {
+            object value = Enum.Parse(typeof(ReferencesOptions), "UseEngineModules");
+            Type t = typeof(AssemblyBuilder);
+            FieldInfo field = t.GetField("referencesOptions");
+            if (field != null)
+            {
+                field.SetValue(builder, value);
+                return true;
+            }
+            PropertyInfo prop = t.GetProperty("referencesOptions");
+            if (prop != null && prop.CanWrite)
+            {
+                prop.SetValue(builder, value, null);
+                return true;
+            }
+        }
+        catch (Exception)
+        {
+        }
+        return false;
+    }
+
     static void Watchdog()
     {
         if (!finished && EditorApplication.timeSinceStartup - started > 600)
@@ -91,6 +124,7 @@ public static class PorterDllBuild
             runtime.buildTarget = BuildTarget.StandaloneWindows64;
             runtime.buildTargetGroup = BuildTargetGroup.Standalone;
             runtime.flags = AssemblyBuilderFlags.None;
+            useModules = UseEngineModules(runtime);
             runtime.buildFinished += (path, messages) =>
             {
                 Collect("runtime", messages);
