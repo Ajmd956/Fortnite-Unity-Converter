@@ -1,15 +1,63 @@
-# Fortnite Unity Converter
+<div align="center">
+
+<img src="docs/banner.png" alt="Fortnite Unity Converter" width="100%">
+
+<br>
+
+[![Latest release](https://img.shields.io/github/v/release/Ajmd956/Fortnite-Unity-Converter?style=for-the-badge&label=release&color=953bf8)](https://github.com/Ajmd956/Fortnite-Unity-Converter/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/Ajmd956/Fortnite-Unity-Converter/total?style=for-the-badge&color=953bf8)](https://github.com/Ajmd956/Fortnite-Unity-Converter/releases)
+![Windows](https://img.shields.io/badge/Windows-x64-953bf8?style=for-the-badge)
+![Unity](https://img.shields.io/badge/Unity-Built--in-953bf8?style=for-the-badge&logo=unity&logoColor=white)
+[![License](https://img.shields.io/badge/license-GPL--3.0-953bf8?style=for-the-badge)](LICENSE)
+
+### [⬇️ Download the latest version](https://github.com/Ajmd956/Fortnite-Unity-Converter/releases/latest)
+
+One `.exe`. No setup. It updates itself.
+
+</div>
 
 Fortnite Unity Converter turns Fortnite materials into Unity shaders. Pick a
 material, convert it, and drop the finished shader and its textures into your
-Unity project. It also converts sky domes, prop Blueprints and Niagara particle
-systems into Unity prefabs.
+Unity project.
 
-IMPORTANT: this converter can make mistakes. If a shader or prefab doesn't look
-right, you may have to edit it by hand. This will be improved in the future.
+<div align="center">
+<img src="docs/welcome.png" alt="The welcome screen of the app" width="85%">
+</div>
 
+## ✨ Features
 
-## Download
+| | Feature | What it does |
+|---|---|---|
+| 📁 | **Files** | Browse your Fortnite files, preview textures, meshes, sounds and materials, and export them. |
+| 🎨 | **Shader Converter** | Turn one or more materials into Unity shaders, with their textures. |
+| 🗂️ | **My Shaders** | See everything you've converted. |
+| 🛠️ | **Fix Shaders** | Check shaders for common problems and fix the safe ones on copies. Your originals are never changed. |
+| 🌌 | **Blueprint Converter** 🧪 | Turn a sky dome or prop Blueprint into a Unity prefab. |
+| 💥 | **Particle Converter** 🧪 | Turn a Niagara system into a Unity prefab. |
+
+🧪 *Experimental and locked by default. Turn on **Enable Experimental Settings**, then switch each one on under App Settings → Experimental.*
+
+## 🚀 Quick start
+
+1. Download **Fortnite Unity Converter.exe** from [Releases](https://github.com/Ajmd956/Fortnite-Unity-Converter/releases/latest) and run it.
+2. Follow the first-time setup to pick your Fortnite files and Unity editor.
+3. Find a material in **Files** and convert it.
+4. Copy the shader and its textures into your Unity project.
+
+Your converted shaders and settings are saved in
+`Documents\Fortnite Unity Converter`, so updating or deleting the app never
+removes them.
+
+> [!IMPORTANT]
+> This converter can make mistakes. Some Unreal features have no Unity
+> equivalent, so the app uses a stand-in and tells you when it does. If a shader
+> or prefab doesn't look right, you may have to edit it by hand.
+
+## 📖 Details
+
+<details>
+<summary><b>Updates</b></summary>
+<br>
 
 Get the latest "Fortnite Unity Converter.exe" from the Releases page on the
 right. Run it. No setup is needed.
@@ -20,8 +68,11 @@ manually, under App Settings. When an update is found it downloads in the
 background, using several connections at once, so installing it is nearly
 instant. Set "prefetchUpdates" to false in the settings file to turn that off.
 
+</details>
 
-## What it does
+<details>
+<summary><b>All tools</b></summary>
+<br>
 
 - Files: browse your Fortnite files, preview textures, meshes, sounds, materials
   and more, and export them.
@@ -54,8 +105,11 @@ removes them.
 Not everything converts exactly. Some Unreal features have no Unity
 equivalent, so the app uses a stand-in and tells you when it does.
 
+</details>
 
-## Shader conversion
+<details>
+<summary><b>Shader conversion</b></summary>
+<br>
 
 Convert reads a material's editor graph from the game files and writes a Unity
 Built-in shader (Shader "UEPort/<name>") with its textures.
@@ -80,8 +134,11 @@ Built-in shader (Shader "UEPort/<name>") with its textures.
   pipeline and post effects) and the specular response of lit materials. Those
   are not calibrated automatically yet; the app does not guess them.
 
+</details>
 
-## Game files and mapping files
+<details>
+<summary><b>Game files and mapping files</b></summary>
+<br>
 
 The app reads the game through a built-in helper. Newer game versions store
 object properties in a form that needs a mapping file (.usmap) to be read.
@@ -99,8 +156,11 @@ object properties in a form that needs a mapping file (.usmap) to be read.
   needs the mapping file fails with a message that names it, and the log shows the
   helper's own reason for any other failure.
 
+</details>
 
-## Older game versions
+<details>
+<summary><b>Older game versions</b></summary>
+<br>
 
 Older builds do not ship a material's editor graph, so there is nothing to
 translate. For those materials the converter builds an approximate shader from
@@ -122,8 +182,11 @@ references.
   graph are not reproduced, so standard props and characters should come out
   close and effect materials will not.
 
+</details>
 
-## Particle Converter
+<details>
+<summary><b>Particle Converter</b></summary>
+<br>
 
 The Particle Converter has its own engine (ParticleConverter.py). A converted
 system is made only of Unity's own components, with no scripts, so it works
@@ -197,8 +260,11 @@ calibrated against Unreal; a Mesh renderer whose mesh the game sets through a
 user parameter is built as a Particle System; shaders that use dynamic
 parameters must be converted again after the converter is updated.
 
+</details>
 
-## Blueprint Converter
+<details>
+<summary><b>Blueprint Converter</b></summary>
+<br>
 
 - Sky domes: the sky follows the camera, the camera's far clip is raised to reach
   the clouds, and a Time of Day controller drives the day cycle.
@@ -208,8 +274,11 @@ parameters must be converted again after the converter is updated.
   Unity has no equivalent.
 - Meshes arrive in Unity mirrored in X, so the converter mirrors where needed.
 
+</details>
 
-## Public build and experimental switches
+<details>
+<summary><b>Public build and experimental switches</b></summary>
+<br>
 
 In the public build the Particle Converter and Blueprint Converter buttons are
 grayed out and open a popup instead of switching, the Files tab does not send
@@ -224,24 +293,19 @@ expBlueprint, both off by default), each with a warning under it. A converter is
 unlocked in the public build only while the master switch and its own toggle are
 both on. Turning the master switch off locks both again.
 
+</details>
 
-## Viewers
+<details>
+<summary><b>Viewers</b></summary>
+<br>
 
 The Files tab previews textures, meshes, sounds, materials and node graphs
 (Sound Cue and Material) in a layout matched to Fortnite Porting.
 
-
-## License
-
-Fortnite Unity Converter is distributed under the [GNU General Public License
-v3.0](LICENSE), the same license as FortnitePorting, which this project builds
-on.
-
-You are free to use, share and modify it, as long as any version you distribute
-stays under the same license and keeps its source available.
+</details>
 
 
-## Credits
+## ❤️ Credits
 
 - @psdkyo - https://x.com/psdkyo
   Made the Blender add-on for the edited version of FortnitePorting that this
@@ -256,3 +320,12 @@ stays under the same license and keeps its source available.
 
 This project is not affiliated with or endorsed by Epic Games, FortnitePorting
 or Unity. Fortnite is a trademark of Epic Games.
+
+## 📄 License
+
+Fortnite Unity Converter is distributed under the [GNU General Public License
+v3.0](LICENSE), the same license as FortnitePorting, which this project builds
+on.
+
+You are free to use, share and modify it, as long as any version you distribute
+stays under the same license and keeps its source available.
