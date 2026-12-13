@@ -6,3 +6,6 @@
 
 ## Changed
 - Unity shader inspector: the banner and cards are now gray instead of near black
+
+## Fixed
+- Model Viewer: Select Animation no longer fails with "Entry point was not found". The animation decoder is now built into the helper, and the build stops if it is missing

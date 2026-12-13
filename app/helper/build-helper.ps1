@@ -51,6 +51,34 @@ if (-not $havePin) {
     Remove-Item -LiteralPath $extract -Recurse -Force
 }
 
+function Get-GitHubSource($repo, $sha, $dest) {
+    $zipPath = Join-Path $env:TEMP ('src_' + $sha + '.zip')
+    $tmpDir = Join-Path $env:TEMP ('src_' + $sha)
+    if (Test-Path -LiteralPath $tmpDir) { Remove-Item -LiteralPath $tmpDir -Recurse -Force }
+    Invoke-WebRequest -Uri "https://github.com/$repo/archive/$sha.zip" -OutFile $zipPath -UseBasicParsing
+    Expand-Archive -LiteralPath $zipPath -DestinationPath $tmpDir -Force
+    $innerDir = Get-ChildItem -LiteralPath $tmpDir -Directory | Select-Object -First 1
+    if (Test-Path -LiteralPath $dest) { Remove-Item -LiteralPath $dest -Recurse -Force }
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $dest) | Out-Null
+    Move-Item -LiteralPath $innerDir.FullName -Destination $dest
+    Remove-Item -LiteralPath $zipPath -Force
+    Remove-Item -LiteralPath $tmpDir -Recurse -Force
+}
+
+# GitHub source zips leave out git submodules. Without the ACL sources the native library still builds, but it has no
+# nReadACLData, so every animation fails with "Entry point was not found". These are the commits the pinned CUE4Parse points at.
+$aclPin = '414689d5cff4286a7898487a46dc5e48005d38da'
+$rtmPin = 'd7982f2b2524feeb322f424b29cf43df30b5d5b7'
+$aclDir = Join-Path $source 'CUE4Parse-Natives\ACL\external\acl'
+$rtmDir = Join-Path $aclDir 'external\rtm'
+$aclPinFile = Join-Path $aclDir '.pinned-commit'
+$haveAcl = (Test-Path -LiteralPath (Join-Path $aclDir 'includes\acl')) -and (Test-Path -LiteralPath (Join-Path $rtmDir 'includes\rtm')) -and (Test-Path -LiteralPath $aclPinFile) -and (([System.IO.File]::ReadAllText($aclPinFile)).Trim() -eq ($aclPin + '+' + $rtmPin))
+if (-not $haveAcl) {
+    Get-GitHubSource 'nfrechette/acl' $aclPin $aclDir
+    Get-GitHubSource 'nfrechette/rtm' $rtmPin $rtmDir
+    [System.IO.File]::WriteAllText($aclPinFile, ($aclPin + '+' + $rtmPin))
+}
+
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 $skeletalSource = Join-Path $source 'CUE4Parse\UE4\Assets\Exports\SkeletalMesh\USkeletalMesh.cs'
 if (Test-Path -LiteralPath $skeletalSource) {
@@ -85,4 +113,14 @@ $out = Join-Path $app 'engine\bin'
 & $dotnetExe publish (Join-Path $here 'FileLister\FileLister.csproj') -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=false -p:GenerateDocumentationFile=false -p:SatelliteResourceLanguages=en --nologo -v:q -maxcpucount -p:DebugType=embedded -o $out
 if ($LASTEXITCODE -ne 0) { exit 1 }
 if (-not (Test-Path -LiteralPath (Join-Path $out 'FortniteFileLister.exe'))) { exit 1 }
+$nativeDll = Join-Path $source 'CUE4Parse-Natives\bin\Release\CUE4Parse-Natives.dll'
+if (-not (Test-Path -LiteralPath $nativeDll)) {
+    Write-Output 'The native animation library was not built. CMake and the Visual Studio C++ tools are needed.'
+    exit 1
+}
+$nativeText = [System.Text.Encoding]::ASCII.GetString([System.IO.File]::ReadAllBytes($nativeDll))
+if (-not $nativeText.Contains('nReadACLData')) {
+    Write-Output 'The native animation library is missing nReadACLData, so animations would not play.'
+    exit 1
+}
 exit 0

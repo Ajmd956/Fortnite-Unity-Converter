@@ -189,7 +189,11 @@ static class AssetExport
                 {
                     var animAsset = provider.LoadPackageObject(stem) as UAnimationAsset ?? throw new InvalidDataException("this asset is not an animation");
                     var animFile = Path.Combine(outRoot, name + ".anim.json");
-                    await File.WriteAllTextAsync(animFile, AnimationJson(animAsset), new UTF8Encoding(false));
+                    string animJson;
+                    try { animJson = AnimationJson(animAsset); }
+                    catch (Exception e) when (e is EntryPointNotFoundException or DllNotFoundException or BadImageFormatException)
+                    { throw new InvalidDataException("the animation decoder is missing from this build (" + e.GetType().Name + ": " + e.Message + ")", e); }
+                    await File.WriteAllTextAsync(animFile, animJson, new UTF8Encoding(false));
                     return animFile;
                 }
                 case "meshthumb":
