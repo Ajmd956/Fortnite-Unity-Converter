@@ -380,11 +380,13 @@ function versionArgs() {
   return out
 }
 
+let noGameReason = ''
+
 function startTypeServer() {
   if (typeServerReady) return typeServerReady
   const helper = helperPath()
   const archive = findArchive()
-  if (!fs.existsSync(helper) || !archive) return Promise.resolve(false)
+  if (!fs.existsSync(helper)) return Promise.resolve(false)
   fs.mkdirSync(gameDir, { recursive: true })
   typeServerReady = new Promise(resolve => {
     let settled = false
@@ -396,8 +398,9 @@ function startTypeServer() {
       resolve(ok)
     }
     setApi('starting', 'Starting')
+    noGameReason = ''
     try {
-      child = spawn(helper, ['--serve', '--archive', archive, '--cache', gameDir, '--port', String(bridgePort()), ...versionArgs()], { windowsHide: true })
+      child = spawn(helper, ['--serve', '--archive', archive || '', '--cache', gameDir, '--port', String(bridgePort()), ...versionArgs()], { windowsHide: true })
     } catch (e) {
       setApi('off', '')
       finish(false)
@@ -413,6 +416,10 @@ function startTypeServer() {
         else if (line.startsWith('log: ')) send('engine:log', '[engine] ' + line.slice(5) + '\n')
         else if (line.startsWith('status: ')) setApi('starting', line.slice(8))
         else if (line.startsWith('api: ready')) setApi('ready', '')
+        else if (line.startsWith('api: nofiles ')) {
+          noGameReason = line.slice(13)
+          send('engine:log', '[engine] The API is running without game files: ' + noGameReason + '\n')
+        }
         else if (line.startsWith('api: unavailable')) {
           pingBridge().then(ok => setApi(ok ? 'external' : 'failed', line.slice(17)))
         } else if (line.startsWith('error: ')) {
@@ -1661,7 +1668,7 @@ ipcMain.handle('files:build', async () => {
 let apiStarting = null
 
 function apiHelperReady() {
-  return fs.existsSync(helperPath()) && !!findArchive()
+  return fs.existsSync(helperPath())
 }
 
 async function ensureApi() {
@@ -2458,6 +2465,7 @@ function pickPreviewFile(dir, kind) {
     thumb: ['.png'],
     banner: ['.png'],
     meshthumb: ['.mesh'],
+    anim: ['.json'],
     model: ['.glb', '.gltf'],
     json: ['.json'],
     material: ['.json'],
@@ -2847,6 +2855,30 @@ ipcMain.handle('pvm:materials', async (e, id) => {
   const j = m && m.jobs.get(id)
   if (!j) return []
   try { return await resolveMeshMaterials(packagePath(j.path)) } catch (err) { return [] }
+})
+
+ipcMain.handle('pvm:anims', async (_e, q) => {
+  if (!fileIndex && fs.existsSync(pathsFile)) await ensureIndex()
+  if (!fileIndex) return { results: [], total: 0 }
+  const match = makeMatcher(q && q.query, false)
+  const limit = Math.min(Number(q && q.limit) || 300, 1000)
+  const results = []
+  let total = 0
+  for (const f of fileIndex) {
+    const c = typeCache.get(f.p) || ''
+    if (c ? catOf(c) !== 'Animation' || /BlendSpace|Blueprint|Pose/.test(c) : f.k !== 'Animation') continue
+    if (match && !match(f.p, f.l)) continue
+    total++
+    if (results.length < limit) results.push({ p: f.p, n: f.p.slice(f.p.lastIndexOf('/') + 1).split('.')[0], c })
+  }
+  return { results, total }
+})
+
+ipcMain.handle('pvm:anim', async (_e, p) => {
+  if (typeof p !== 'string' || !p.startsWith('/')) return { ok: false, error: 'no animation was chosen' }
+  const up = await startTypeServer()
+  if (!up) return { ok: false, error: 'The built-in API is not running, so the game files cannot be read.' }
+  return previewExport('anim', p)
 })
 
 ipcMain.handle('pvm:job', async (e, id) => {

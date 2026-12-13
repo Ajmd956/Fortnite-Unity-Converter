@@ -1,3 +1,8 @@
 ## Added
 - Particles: the log now explains where every value comes from: game files read, script inputs, functions that could not run, Unreal settings the converter does not read, and the finished Unity particle system
 - Particles: COMPARE lines show how many particles are alive, their spread and size at set times in Unreal's replay and in Unity
+- Model Viewer: Select Animation now works for skeletal meshes. Pick any animation from the game files, then play, pause and scrub it. Bones are matched by name, like Fortnite Porting
+- API: it now starts on every installation profile, with or without game files, and says in the log why no files are loaded
+
+## Changed
+- Unity shader inspector: the banner and cards are now gray instead of near black

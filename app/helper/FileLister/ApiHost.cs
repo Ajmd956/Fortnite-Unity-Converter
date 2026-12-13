@@ -2,10 +2,12 @@ using System.Diagnostics;
 using System.Text;
 using CUE4Parse.FileProvider;
 using CUE4Parse.UE4.Assets.Exports;
+using CUE4Parse.UE4.Assets.Exports.Animation;
 using CUE4Parse.UE4.Assets.Exports.SkeletalMesh;
 using CUE4Parse.UE4.Assets.Exports.StaticMesh;
 using CUE4Parse.UE4.Versions;
 using CUE4Parse_Conversion;
+using CUE4Parse_Conversion.Animations;
 using CUE4Parse_Conversion.Dto;
 using CUE4Parse_Conversion.Options;
 using CUE4Parse_Conversion.Sounds;
@@ -183,6 +185,13 @@ static class AssetExport
                         return fallbackFile;
                     }
                 }
+                case "anim":
+                {
+                    var animAsset = provider.LoadPackageObject(stem) as UAnimationAsset ?? throw new InvalidDataException("this asset is not an animation");
+                    var animFile = Path.Combine(outRoot, name + ".anim.json");
+                    await File.WriteAllTextAsync(animFile, AnimationJson(animAsset), new UTF8Encoding(false));
+                    return animFile;
+                }
                 case "meshthumb":
                 {
                     var obj = ResolveMesh(provider, stem);
@@ -228,6 +237,49 @@ static class AssetExport
         {
             Gate.Release();
         }
+    }
+
+    static double[] CollapseKeys(List<double> values, int width)
+    {
+        if (values.Count <= width) return values.ToArray();
+        for (var i = width; i < values.Count; i++)
+            if (Math.Abs(values[i] - values[i % width]) > 1e-5) return values.ToArray();
+        return values.Take(width).ToArray();
+    }
+
+    static string AnimationJson(UAnimationAsset asset)
+    {
+        var set = asset.ConvertAnims();
+        var seq = set.Sequences.FirstOrDefault() ?? throw new InvalidDataException("this animation has no sequence data");
+        var reference = set.Skeleton.ReferenceSkeleton;
+        var frames = Math.Max(1, seq.NumFrames);
+        var length = seq.OriginalSequence.SequenceLength;
+        if (!(length > 0f)) length = frames > 1 ? (frames - 1) / 30f : 0f;
+        var bones = new Dictionary<string, object>();
+        var count = Math.Min(reference.FinalRefBoneInfo.Length, seq.Tracks.Count);
+        for (var b = 0; b < count; b++)
+        {
+            var track = seq.Tracks[b];
+            if (!track.HasKeys()) continue;
+            var pose = reference.FinalRefBonePose[b];
+            var rot = new List<double>(frames * 4);
+            var pos = new List<double>(frames * 3);
+            var scl = new List<double>(frames * 3);
+            for (var f = 0; f < frames; f++)
+            {
+                var q = pose.Rotation;
+                var p = pose.Translation;
+                var s = pose.Scale3D;
+                track.GetBoneTransform(f, frames, ref q, ref p, ref s);
+                seq.RetargetBoneTransform(b, pose, ref q, ref p, ref s);
+                rot.Add(Math.Round((double)q.X, 5)); rot.Add(Math.Round((double)q.Z, 5)); rot.Add(Math.Round((double)q.Y, 5)); rot.Add(Math.Round(-(double)q.W, 5));
+                pos.Add(Math.Round((double)p.X * 0.01, 5)); pos.Add(Math.Round((double)p.Z * 0.01, 5)); pos.Add(Math.Round((double)p.Y * 0.01, 5));
+                scl.Add(Math.Round((double)s.X, 5)); scl.Add(Math.Round((double)s.Z, 5)); scl.Add(Math.Round((double)s.Y, 5));
+            }
+            bones[reference.FinalRefBoneInfo[b].Name.Text] = new { r = CollapseKeys(rot, 4), p = CollapseKeys(pos, 3), s = CollapseKeys(scl, 3) };
+        }
+        if (bones.Count == 0) throw new InvalidDataException("this animation has no bone tracks");
+        return JsonConvert.SerializeObject(new { name = asset.Name, frames, duration = length, additive = seq.IsAdditive, bones });
     }
 
     // Fortnite Porting draws a mesh straight from its mesh data. When the full glTF export fails (the skeleton and

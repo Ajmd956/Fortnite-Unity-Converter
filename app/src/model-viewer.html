@@ -40,6 +40,29 @@ button{font-family:inherit;outline:none;border:none;color:inherit;background:non
 .btn:active{background:#232130;}
 .btn:disabled{opacity:.5;cursor:default;background:var(--btn);}
 .btn svg{width:18px;height:18px;}
+#view{display:flex;flex-direction:column;}
+#bar{position:absolute;left:12px;right:12px;bottom:12px;height:44px;border-radius:22px;background:var(--btn);box-shadow:var(--shadow);display:none;align-items:center;gap:10px;padding:0 14px 0 8px;z-index:1;}
+#bar.on{display:flex;}
+#bar .ib{flex:0 0 32px;width:32px;height:32px;border-radius:16px;display:flex;align-items:center;justify-content:center;cursor:pointer;color:var(--text);}
+#bar .ib:hover{background:var(--btn-hover);}
+#bar .ib svg{width:18px;height:18px;}
+#bSeek{flex:1;min-width:60px;accent-color:var(--accent);}
+#bTime{flex:0 0 auto;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;}
+#bName{flex:0 1 220px;min-width:0;font-size:13px;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+#pick{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:#00000099;z-index:6;}
+#pick.on{display:flex;}
+#pick .pk{width:min(560px,92%);max-height:82%;display:flex;flex-direction:column;gap:10px;padding:14px;border-radius:16px;background:var(--bg);box-shadow:var(--shadow);border:1px solid var(--border);}
+#pkq{height:34px;border-radius:17px;border:none;outline:none;background:var(--btn);color:var(--text);padding:0 14px;font-family:inherit;font-size:14px;user-select:text;}
+#pkl{flex:1;min-height:160px;overflow-y:auto;display:flex;flex-direction:column;gap:2px;}
+#pkl::-webkit-scrollbar{width:6px;}
+#pkl::-webkit-scrollbar-thumb{background:var(--bright);border-radius:3px;}
+.pr{padding:7px 10px;border-radius:8px;cursor:pointer;display:flex;flex-direction:column;gap:1px;}
+.pr:hover{background:var(--sel);}
+.pr .a{font-size:13.5px;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.pr .b{font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+#pkn{font-size:12px;color:var(--muted);min-height:16px;}
+#pick .pkb{display:flex;justify-content:flex-end;}
+#pick .pkb .btn{padding:0 18px;}
 #msg{position:absolute;inset:8px;display:none;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;padding:24px;background:var(--content);z-index:2;}
 #msg h3{font-size:17px;color:#f5b942;font-weight:600;}
 #msg p{font-size:13px;color:var(--muted);max-width:520px;line-height:1.5;user-select:text;overflow-wrap:anywhere;}
@@ -57,13 +80,16 @@ button{font-family:inherit;outline:none;border:none;color:inherit;background:non
 </div>
 <div id="content">
   <div id="grid">
-    <div id="view"><canvas id="gl" tabindex="0"></canvas></div>
+    <div id="view"><canvas id="gl" tabindex="0"></canvas>
+      <div id="bar"><button class="ib" id="bPlay"></button><input type="range" id="bSeek" min="0" max="1000" value="0"><span id="bTime">0.00 / 0.00</span><span id="bName"></span><button class="ib" id="bClr" title="Remove animation"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z"/></svg></button></div>
+    </div>
     <div id="side">
       <div id="cards"></div>
       <div id="btns"><button class="btn" id="anim" disabled><svg viewBox="0 0 24 24" fill="currentColor"><path d="M19,20H4C2.89,20 2,19.1 2,18V6C2,4.89 2.89,4 4,4H10L12,6H19A2,2 0 0,1 21,8H21L4,8V18L6.14,10H23.21L20.93,18.5C20.7,19.37 19.92,20 19,20Z"/></svg>Select Animation</button></div>
     </div>
   </div>
   <div id="msg"></div>
+  <div id="pick"><div class="pk"><input id="pkq" placeholder="Search animations" spellcheck="false" autocomplete="off"><div id="pkl"></div><div id="pkn"></div><div class="pkb"><button class="btn" id="pkx">Cancel</button></div></div></div>
 </div>
 <script>
 const $ = id => document.getElementById(id)
@@ -181,7 +207,7 @@ function buildScene(g) {
   const nodes = J.nodes || []
   const seen = new Set()
   function local(n) { return n.matrix ? n.matrix.slice() : M4.trs(n.translation || [0, 0, 0], n.rotation || [0, 0, 0, 1], n.scale || [1, 1, 1]) }
-  function addMesh(mesh, m) {
+  function addMesh(mesh, m, skinIdx) {
     for (const prim of mesh.primitives || []) {
       if (prim.mode !== undefined && prim.mode !== 4) continue
       if (prim.attributes.POSITION === undefined) continue
@@ -240,7 +266,18 @@ function buildScene(g) {
       const pbr = (mat && mat.pbrMetallicRoughness) || {}
       let tex = -1
       if (pbr.baseColorTexture && (J.textures || [])[pbr.baseColorTexture.index]) tex = J.textures[pbr.baseColorTexture.index].source
-      batches.push({ pos, nrm, tan, uv, lay, idx, tex: tex === undefined ? -1 : tex, matName: (mat && mat.name) || '', matIndex: prim.material === undefined ? -1 : prim.material, mirror: det < 0 ? -1 : 1 })
+      let sk = null
+      if (skinIdx !== undefined && prim.attributes.JOINTS_0 !== undefined && prim.attributes.WEIGHTS_0 !== undefined) {
+        sk = {
+          skin: skinIdx,
+          joints: accessor(g, prim.attributes.JOINTS_0, true),
+          weights: accessor(g, prim.attributes.WEIGHTS_0),
+          rpos: p0,
+          rnrm: prim.attributes.NORMAL !== undefined ? accessor(g, prim.attributes.NORMAL) : null,
+          rtan: prim.attributes.TANGENT !== undefined ? accessor(g, prim.attributes.TANGENT) : null
+        }
+      }
+      batches.push({ sk, pos, nrm, tan, uv, lay, idx, tex: tex === undefined ? -1 : tex, matName: (mat && mat.name) || '', matIndex: prim.material === undefined ? -1 : prim.material, mirror: det < 0 ? -1 : 1 })
     }
   }
   function walk(i, parent) {
@@ -248,7 +285,7 @@ function buildScene(g) {
     seen.add(i)
     const n = nodes[i]
     const m = M4.mul(parent, local(n))
-    if (n.mesh !== undefined && (J.meshes || [])[n.mesh]) addMesh(J.meshes[n.mesh], m)
+    if (n.mesh !== undefined && (J.meshes || [])[n.mesh]) addMesh(J.meshes[n.mesh], m, n.skin)
     ;(n.children || []).forEach(c => walk(c, m))
   }
   const scene = (J.scenes || [])[J.scene || 0]
@@ -387,15 +424,15 @@ void main(){
   gl.bindVertexArray(null)
 }
 
-function mkBuf(target, data, m) { const b = gl.createBuffer(); gl.bindBuffer(target, b); gl.bufferData(target, data, gl.STATIC_DRAW); m.gpu.push(b); return b }
+function mkBuf(target, data, m, dyn) { const b = gl.createBuffer(); gl.bindBuffer(target, b); gl.bufferData(target, data, dyn ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW); m.gpu.push(b); return b }
 function upload(m) {
   m.gpu = []
   m.batches.forEach(b => {
     b.vao = gl.createVertexArray(); gl.bindVertexArray(b.vao)
-    mkBuf(gl.ARRAY_BUFFER, b.pos, m); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0)
-    mkBuf(gl.ARRAY_BUFFER, b.nrm, m); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0)
+    b.posBuf = mkBuf(gl.ARRAY_BUFFER, b.pos, m, !!b.sk); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0)
+    b.nrmBuf = mkBuf(gl.ARRAY_BUFFER, b.nrm, m, !!b.sk); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0)
     mkBuf(gl.ARRAY_BUFFER, b.uv, m); gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 2, gl.FLOAT, false, 0, 0)
-    mkBuf(gl.ARRAY_BUFFER, b.tan, m); gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 3, gl.FLOAT, false, 0, 0)
+    b.tanBuf = mkBuf(gl.ARRAY_BUFFER, b.tan, m, !!b.sk); gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 3, gl.FLOAT, false, 0, 0)
     mkBuf(gl.ARRAY_BUFFER, b.lay, m); gl.enableVertexAttribArray(4); gl.vertexAttribPointer(4, 1, gl.FLOAT, false, 0, 0)
     b.ibo = mkBuf(gl.ELEMENT_ARRAY_BUFFER, b.idx, m)
   })
@@ -471,6 +508,226 @@ function frameBounds(bb) {
   lookAt(c)
 }
 
+const anim = { data: null, playing: false, time: 0, name: '' }
+const PLAY_IC = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8,5.14V19.14L19,12.14L8,5.14Z"/></svg>'
+const PAUSE_IC = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M14,19H18V5H14M6,19H10V5H6V19Z"/></svg>'
+
+function buildRig(g, batches) {
+  const J = g.json
+  const nodes = J.nodes || []
+  const used = []
+  batches.forEach(b => { if (b.sk && !used.includes(b.sk.skin)) used.push(b.sk.skin) })
+  if (!used.length || !(J.skins || []).length) return null
+  const parent = new Array(nodes.length).fill(-1)
+  nodes.forEach((n, i) => (n.children || []).forEach(c => { parent[c] = i }))
+  const order = []
+  const seenNode = new Set()
+  const visit = i => {
+    if (seenNode.has(i)) return
+    seenNode.add(i)
+    if (parent[i] >= 0) visit(parent[i])
+    order.push(i)
+  }
+  nodes.forEach((_, i) => visit(i))
+  const rest = nodes.map(n => ({ t: n.translation || [0, 0, 0], r: n.rotation || [0, 0, 0, 1], s: n.scale || [1, 1, 1], mat: n.matrix || null }))
+  const skins = {}
+  used.forEach(si => {
+    const sk = J.skins[si]
+    skins[si] = { joints: sk.joints || [], ibm: sk.inverseBindMatrices !== undefined ? accessor(g, sk.inverseBindMatrices) : null }
+  })
+  return { nodes, parent, order, rest, skins, tracks: null, matched: 0, total: 0 }
+}
+
+function sampleChannel(a, w, fr, out) {
+  const n = a.length / w
+  if (n === 1) { for (let k = 0; k < w; k++) out[k] = a[k]; return out }
+  const i0 = Math.min(n - 1, Math.max(0, Math.floor(fr))), i1 = Math.min(n - 1, i0 + 1), f = Math.min(1, Math.max(0, fr - i0))
+  const o0 = i0 * w, o1 = i1 * w
+  if (w === 4) {
+    let dot = 0
+    for (let k = 0; k < 4; k++) dot += a[o0 + k] * a[o1 + k]
+    const sg = dot < 0 ? -1 : 1
+    let l = 0
+    for (let k = 0; k < 4; k++) { out[k] = a[o0 + k] * (1 - f) + a[o1 + k] * sg * f; l += out[k] * out[k] }
+    l = Math.sqrt(l) || 1
+    for (let k = 0; k < 4; k++) out[k] /= l
+  } else for (let k = 0; k < w; k++) out[k] = a[o0 + k] * (1 - f) + a[o1 + k] * f
+  return out
+}
+
+function poseItem(m, time) {
+  const rig = m.rig
+  const A = anim.data
+  if (!rig || !rig.tracks) return
+  const fr = A.duration > 0 && A.frames > 1 ? (time / A.duration) * (A.frames - 1) : 0
+  const G = new Array(rig.nodes.length)
+  const rr = [0, 0, 0, 1], pp = [0, 0, 0], ss = [1, 1, 1]
+  for (const i of rig.order) {
+    const rs = rig.rest[i], tr = rig.tracks[i]
+    let L
+    if (tr) {
+      const r = tr.r ? sampleChannel(tr.r, 4, fr, rr) : rs.r
+      const p = tr.p ? sampleChannel(tr.p, 3, fr, pp) : rs.t
+      const sc = tr.s ? sampleChannel(tr.s, 3, fr, ss) : rs.s
+      L = M4.trs(p, r, sc)
+    } else L = rs.mat ? rs.mat.slice() : M4.trs(rs.t, rs.r, rs.s)
+    G[i] = rig.parent[i] >= 0 ? M4.mul(G[rig.parent[i]], L) : L
+  }
+  const JM = {}
+  for (const si in rig.skins) {
+    const sk = rig.skins[si]
+    const arr = new Float32Array(sk.joints.length * 16)
+    sk.joints.forEach((jn, k) => {
+      const ibm = sk.ibm ? Array.from(sk.ibm.subarray(k * 16, k * 16 + 16)) : M4.id()
+      arr.set(M4.mul(G[jn], ibm), k * 16)
+    })
+    JM[si] = arr
+  }
+  const xoff = m.xoff || 0
+  m.batches.forEach(b => {
+    if (!b.sk) return
+    const sk = b.sk, M = JM[sk.skin]
+    if (!M) return
+    const nv = sk.rpos.length / 3
+    if (!b.out) b.out = { pos: new Float32Array(b.pos.length), nrm: new Float32Array(b.nrm.length), tan: new Float32Array(b.tan.length) }
+    const op = b.out.pos, on = b.out.nrm, ot = b.out.tan
+    for (let v = 0; v < nv; v++) {
+      const x = sk.rpos[v * 3], y = sk.rpos[v * 3 + 1], z = sk.rpos[v * 3 + 2]
+      const hn = sk.rnrm, ht = sk.rtan
+      const nx = hn ? hn[v * 3] : 0, ny = hn ? hn[v * 3 + 1] : 0, nz = hn ? hn[v * 3 + 2] : 0
+      const tx = ht ? ht[v * 4] : 0, ty = ht ? ht[v * 4 + 1] : 0, tz = ht ? ht[v * 4 + 2] : 0
+      let px = 0, py = 0, pz = 0, qx = 0, qy = 0, qz = 0, rx = 0, ry = 0, rz = 0, ws = 0
+      for (let k = 0; k < 4; k++) {
+        const w = sk.weights[v * 4 + k]
+        if (!(w > 0)) continue
+        const o = sk.joints[v * 4 + k] * 16
+        ws += w
+        px += w * (M[o] * x + M[o + 4] * y + M[o + 8] * z + M[o + 12])
+        py += w * (M[o + 1] * x + M[o + 5] * y + M[o + 9] * z + M[o + 13])
+        pz += w * (M[o + 2] * x + M[o + 6] * y + M[o + 10] * z + M[o + 14])
+        if (hn) { qx += w * (M[o] * nx + M[o + 4] * ny + M[o + 8] * nz); qy += w * (M[o + 1] * nx + M[o + 5] * ny + M[o + 9] * nz); qz += w * (M[o + 2] * nx + M[o + 6] * ny + M[o + 10] * nz) }
+        if (ht) { rx += w * (M[o] * tx + M[o + 4] * ty + M[o + 8] * tz); ry += w * (M[o + 1] * tx + M[o + 5] * ty + M[o + 9] * tz); rz += w * (M[o + 2] * tx + M[o + 6] * ty + M[o + 10] * tz) }
+      }
+      if (ws <= 0) { op[v * 3] = b.pos[v * 3]; op[v * 3 + 1] = b.pos[v * 3 + 1]; op[v * 3 + 2] = b.pos[v * 3 + 2]; on[v * 3] = b.nrm[v * 3]; on[v * 3 + 1] = b.nrm[v * 3 + 1]; on[v * 3 + 2] = b.nrm[v * 3 + 2]; ot[v * 3] = b.tan[v * 3]; ot[v * 3 + 1] = b.tan[v * 3 + 1]; ot[v * 3 + 2] = b.tan[v * 3 + 2]; continue }
+      op[v * 3] = px + xoff; op[v * 3 + 1] = py; op[v * 3 + 2] = pz
+      if (hn) { const l = Math.hypot(qx, qy, qz) || 1; on[v * 3] = qx / l; on[v * 3 + 1] = qy / l; on[v * 3 + 2] = qz / l } else { on[v * 3] = b.nrm[v * 3]; on[v * 3 + 1] = b.nrm[v * 3 + 1]; on[v * 3 + 2] = b.nrm[v * 3 + 2] }
+      if (ht) { const l = Math.hypot(rx, ry, rz) || 1; ot[v * 3] = rx / l; ot[v * 3 + 1] = ry / l; ot[v * 3 + 2] = rz / l } else { ot[v * 3] = b.tan[v * 3]; ot[v * 3 + 1] = b.tan[v * 3 + 1]; ot[v * 3 + 2] = b.tan[v * 3 + 2] }
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, b.posBuf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, op)
+    gl.bindBuffer(gl.ARRAY_BUFFER, b.nrmBuf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, on)
+    gl.bindBuffer(gl.ARRAY_BUFFER, b.tanBuf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, ot)
+  })
+}
+
+function poseAll() { items.forEach(m => { if (m.state === 'ok' && m.rig && m.rig.tracks) poseItem(m, anim.time) }) }
+
+function restoreBind() {
+  items.forEach(m => {
+    if (m.state !== 'ok') return
+    if (m.rig) m.rig.tracks = null
+    m.batches.forEach(b => {
+      if (!b.sk || !b.posBuf) return
+      gl.bindBuffer(gl.ARRAY_BUFFER, b.posBuf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, b.pos)
+      gl.bindBuffer(gl.ARRAY_BUFFER, b.nrmBuf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, b.nrm)
+      gl.bindBuffer(gl.ARRAY_BUFFER, b.tanBuf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, b.tan)
+    })
+  })
+}
+
+function clearAnim() {
+  if (anim.data) restoreBind()
+  anim.data = null
+  anim.playing = false
+  anim.time = 0
+  anim.name = ''
+  $('bar').classList.remove('on')
+  kick()
+}
+
+function paintBar() {
+  const A = anim.data
+  if (!A) return
+  $('bPlay').innerHTML = anim.playing ? PAUSE_IC : PLAY_IC
+  $('bSeek').disabled = !(A.duration > 0)
+  $('bSeek').value = A.duration > 0 ? Math.round(anim.time / A.duration * 1000) : 0
+  $('bTime').textContent = anim.time.toFixed(2) + ' / ' + (A.duration || 0).toFixed(2)
+}
+
+function applyAnim(A, name) {
+  let matched = 0, total = 0
+  const rigged = items.filter(m => m.state === 'ok' && m.rig)
+  rigged.forEach(m => {
+    const rig = m.rig
+    rig.tracks = rig.nodes.map(n => (n.name && A.bones[n.name]) || null)
+    let mm = 0, tt = 0
+    Object.keys(rig.skins).forEach(si => rig.skins[si].joints.forEach(j => { tt++; if (rig.tracks[j]) mm++ }))
+    rig.matched = mm
+    rig.total = tt
+    matched += mm
+    total += tt
+  })
+  if (!matched) {
+    rigged.forEach(m => { m.rig.tracks = null })
+    return 'None of this animation\'s bones match the model\'s skeleton. Pick an animation made for the same skeleton.'
+  }
+  anim.data = A
+  anim.time = 0
+  anim.playing = true
+  anim.name = name
+  $('bName').textContent = name + '  |  ' + matched + ' of ' + total + ' bones'
+  $('bName').title = $('bName').textContent
+  $('bar').classList.add('on')
+  poseAll()
+  paintBar()
+  kick()
+  return ''
+}
+
+let pkSeq = 0
+async function pkSearch() {
+  const my = ++pkSeq
+  let r
+  try { r = await pv.anims({ query: $('pkq').value, limit: 300 }) } catch (e) { r = { results: [], total: 0 } }
+  if (my !== pkSeq) return
+  const list = $('pkl')
+  list.innerHTML = ''
+  r.results.forEach(x => {
+    const d = document.createElement('div')
+    d.className = 'pr'
+    d.innerHTML = '<div class="a">' + esc(x.n) + '</div><div class="b">' + esc(x.p) + '</div>'
+    d.onclick = () => chooseAnim(x.p, x.n)
+    list.appendChild(d)
+  })
+  $('pkn').textContent = !r.total ? 'No animations match. If you just set the game folder, wait for the file list to finish loading.' : r.total > r.results.length ? 'Showing ' + r.results.length + ' of ' + r.total + '. Type to narrow it down.' : r.total + ' animations'
+}
+
+function openPicker() {
+  $('pick').classList.add('on')
+  $('pkq').value = ''
+  $('pkq').focus()
+  pkSearch()
+}
+function closePicker() { $('pick').classList.remove('on') }
+
+async function chooseAnim(p, name) {
+  closePicker()
+  $('anim').disabled = true
+  $('anim').lastChild.textContent = 'Loading Animation'
+  let err = ''
+  try {
+    const r = await pv.anim(p)
+    if (!r || !r.ok) err = (r && r.error) || 'The animation could not be exported.'
+    else {
+      const bytes = await pv.read(r.file)
+      if (!bytes) err = 'The exported animation could not be read.'
+      else err = applyAnim(JSON.parse(utf8(bytes)), name)
+    }
+  } catch (e) { err = String(e && e.message || e) }
+  $('anim').disabled = false
+  $('anim').lastChild.textContent = 'Select Animation'
+  if (err) { $('pkn').textContent = err; showMsg('<h3>Could not play this animation</h3><p>' + esc(err) + '</p><button class="btn" id="msgOk" style="padding:0 22px">OK</button>'); $('msgOk').onclick = hideMsg }
+}
+
 let queued = false, last = 0, looking = false
 function kick() { if (!queued) { queued = true; requestAnimationFrame(loop) } }
 function loop(t) {
@@ -491,8 +748,15 @@ function loop(t) {
     for (let i = 0; i < 3; i++) cam.pos[i] += (f[i] * mz + r[i] * mx) * v
     cam.pos[1] += my * v
   }
+  const animating = !!(anim.data && anim.playing)
+  if (animating) {
+    anim.time += dt
+    if (anim.data.duration > 0) { if (anim.time > anim.data.duration) anim.time %= anim.data.duration } else anim.time = 0
+    poseAll()
+    paintBar()
+  }
   render()
-  if (moving) { queued = true; requestAnimationFrame(loop) } else last = 0
+  if (moving || animating) { queued = true; requestAnimationFrame(loop) } else last = 0
 }
 
 function render() {
@@ -549,6 +813,7 @@ function disposeItem(m) {
 }
 
 function resetScene() {
+  if (anim.data) { anim.data = null; anim.playing = false; anim.time = 0; $('bar').classList.remove('on') }
   items.forEach(disposeItem)
   items = []
   pending = 0
@@ -580,6 +845,7 @@ async function loadItem(m) {
       for (let i = 0; i < 3; i++) { m.bb.min[i] *= 0.01; m.bb.max[i] *= 0.01 }
     }
     m.batches.forEach(b => { b.base = b.pos })
+    m.rig = buildRig(m.g, m.batches)
     m.bb0 = { min: m.bb.min.slice(), max: m.bb.max.slice() }
     m.state = 'ok'
   } catch (e) {
@@ -601,6 +867,7 @@ async function finalize() {
   const all = { min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] }
   for (const m of ok) {
     const w = m.bb0.max[0] - m.bb0.min[0]
+    m.xoff = off
     m.batches.forEach(b => {
       if (b.vao) gl.deleteVertexArray(b.vao)
       b.pos = b.base
@@ -620,6 +887,9 @@ async function finalize() {
   const icon = primary.cls === 'SkeletalMesh' ? 'SkeletalMesh' : 'StaticMesh'
   $('cards').innerHTML = '<div class="card"><div class="ic"><img src="../assets/icons/' + icon + '_64x.png" draggable="false" alt=""></div><div class="nm">' + esc(primary.name) + '</div><div class="cl">' + esc(primary.cls || 'StaticMesh') + '</div></div>'
   $('side').classList.add('on')
+  const canAnim = ok.some(m => m.rig)
+  $('anim').disabled = !canAnim
+  $('anim').title = canAnim ? '' : 'This model has no skeleton to animate'
   hideMsg()
   kick()
 }
@@ -657,7 +927,24 @@ cv.addEventListener('wheel', e => {
   e.preventDefault()
   cam.speed = Math.max(3, Math.min(150, cam.speed + (e.deltaY < 0 ? 1 : -1) * 2))
 }, { passive: false })
+$('anim').onclick = openPicker
+$('pkx').onclick = closePicker
+$('pick').addEventListener('pointerdown', e => { if (e.target === $('pick')) closePicker() })
+$('pkq').addEventListener('input', () => { clearTimeout(pkTimer); pkTimer = setTimeout(pkSearch, 150) })
+$('bPlay').onclick = () => { if (!anim.data) return; anim.playing = !anim.playing; paintBar(); kick() }
+$('bClr').onclick = clearAnim
+$('bSeek').addEventListener('input', () => {
+  if (!anim.data) return
+  anim.playing = false
+  anim.time = $('bSeek').value / 1000 * anim.data.duration
+  poseAll()
+  paintBar()
+  kick()
+})
+let pkTimer = 0
 window.addEventListener('keydown', e => {
+  if (e.code === 'Escape' && $('pick').classList.contains('on')) { closePicker(); return }
+  if (e.code === 'Space' && anim.data && document.activeElement !== $('pkq')) { e.preventDefault(); anim.playing = !anim.playing; paintBar(); kick() }
   if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE'].includes(e.code)) { keys.add(e.code); kick() }
 })
 window.addEventListener('keyup', e => keys.delete(e.code))

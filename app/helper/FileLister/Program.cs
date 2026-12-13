@@ -52,19 +52,22 @@ var noApi = Array.IndexOf(args, "--no-api") >= 0;
 var portText = ArgValue(args, "--port");
 var port = int.TryParse(portText, out var parsedPort) && parsedPort > 0 ? parsedPort : 24320;
 
-if (archive.Length == 0 || cache.Length == 0 || (!serve && output.Length == 0))
+if ((archive.Length == 0 && !serve) || cache.Length == 0 || (!serve && output.Length == 0))
 {
     Say("error: usage");
     return 2;
 }
 
-if (!Directory.Exists(archive))
+Directory.CreateDirectory(cache);
+
+var apiStarted = false;
+
+if (archive.Length == 0 || !Directory.Exists(archive))
 {
+    if (serve) return await ServeWithoutFiles("archive-missing", cache, port, noApi, gameEngine);
     Say("error: archive-missing");
     return 3;
 }
-
-Directory.CreateDirectory(cache);
 
 try
 {
@@ -81,6 +84,7 @@ try
         try { _ = new FAesKey(typedMain); }
         catch (Exception)
         {
+            if (serve) return await ServeWithoutFiles("bad-keys", cache, port, noApi, gameEngine);
             Say("error: bad-keys");
             return 4;
         }
@@ -92,12 +96,14 @@ try
         info = await LoadKeysAsync(http, cache, gameVersion, "");
         if (info is null)
         {
+            if (serve) return await ServeWithoutFiles(gameVersion.Length > 0 ? "no-keys-version" : "api-unreachable", cache, port, noApi, gameEngine);
             Say(gameVersion.Length > 0 ? "error: no-keys-version" : "error: api-unreachable");
             return 4;
         }
 
         if (info.Keys?.MainKey is null || string.IsNullOrWhiteSpace(info.Keys.MainKey.Key))
         {
+            if (serve) return await ServeWithoutFiles("no-keys", cache, port, noApi, gameEngine);
             Say("error: no-keys");
             return 4;
         }
@@ -180,6 +186,7 @@ try
 
     if (provider.Files.Count == 0)
     {
+        if (serve) return await ServeWithoutFiles("no-files", cache, port, noApi, gameEngine);
         Say("error: no-files");
         return 5;
     }
@@ -190,6 +197,7 @@ try
         if (!noApi)
         {
             Say("status: Starting the API");
+            apiStarted = true;
             try
             {
                 GameContext.DataDir = Path.Combine(cache, "Api");
@@ -268,6 +276,7 @@ try
 }
 catch (Exception ex)
 {
+    if (serve && !apiStarted) return await ServeWithoutFiles("error: " + ex.Message.Replace('\r', ' ').Replace('\n', ' '), cache, port, noApi, gameEngine);
     Say("error: " + ex.Message.Replace('\r', ' ').Replace('\n', ' '));
     return 1;
 }
@@ -300,6 +309,57 @@ static string ArgValue(string[] args, string name)
 {
     var index = Array.IndexOf(args, name);
     return index >= 0 && index + 1 < args.Length ? args[index + 1] : string.Empty;
+}
+
+static async Task<int> ServeWithoutFiles(string reason, string cache, int port, bool noApi, EGame engine)
+{
+    Say("status: No game files, starting the API without them");
+    var empty = Path.Combine(cache, "no-game-files");
+    Directory.CreateDirectory(empty);
+    var provider = new DefaultFileProvider(empty, SearchOption.TopDirectoryOnly, new VersionContainer(engine), StringComparer.OrdinalIgnoreCase);
+    try { provider.Initialize(); }
+    catch (Exception)
+    {
+    }
+    Bridge? bridge = null;
+    if (!noApi)
+    {
+        try
+        {
+            GameContext.DataDir = Path.Combine(cache, "Api");
+            Directory.CreateDirectory(GameContext.DataDir);
+            var game = new GameContext { Provider = provider, BuildVersion = "none" };
+            var materials = new MaterialService(game);
+            AssetExport.Materials = materials;
+            bridge = new Bridge(game, materials);
+            bridge.Start(port);
+            Say("api: ready " + port);
+        }
+        catch (Exception ex)
+        {
+            bridge?.Dispose();
+            bridge = null;
+            Say("api: unavailable " + ex.Message.Replace('\r', ' ').Replace('\n', ' '));
+        }
+    }
+
+    Say("api: nofiles " + reason);
+    Say("ready");
+    string? request;
+    while ((request = Console.In.ReadLine()) is not null)
+    {
+        request = request.Trim();
+        if (request.Length == 0) continue;
+        if (request.StartsWith("export\t", StringComparison.Ordinal))
+        {
+            var parts = request.Split('\t');
+            if (parts.Length >= 4) Say("export\t" + parts[1] + "\t" + parts[2] + "\terror\tThe game files are not loaded (" + reason + ")");
+            continue;
+        }
+        Say("type\t" + request + "\t?");
+    }
+    bridge?.Dispose();
+    return 0;
 }
 
 static void Say(string line)
