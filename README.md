@@ -59,8 +59,9 @@ removes them.
 <summary><b>Updates</b></summary>
 <br>
 
-Get the latest "Fortnite Unity Converter.exe" from the Releases page on the
-right. Run it. No setup is needed.
+Get the latest "Fortnite Unity Converter.exe" from the
+[Releases page](https://github.com/Ajmd956/Fortnite-Unity-Converter/releases/latest).
+Run it. No setup is needed.
 
 The app updates itself: when a new version is out, a window shows what changed
 and you can update with one click. You can turn update checks off, or check
