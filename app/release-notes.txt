@@ -6,3 +6,7 @@
 - Fixed the Unity script library failing to build with a ScriptableObject error (CS0012)
 - Materials without an editor graph: a noise texture is no longer used as the glow, and unlit ones keep their colour texture
 - The shader inspector in Unity is now black instead of purple
+- My Shaders uses a file icon in the sidebar and on every row, and the Converter Options gear is now in the top-right corner of the Converter page
+- Icons on the redesigned tabs are white instead of light purple
+- Files tree: only the folder you click is highlighted
+- Converter Options is one page now, without the two extra menu columns
