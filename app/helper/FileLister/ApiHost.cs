@@ -196,6 +196,42 @@ static class AssetExport
                     await File.WriteAllTextAsync(animFile, animJson, new UTF8Encoding(false));
                     return animFile;
                 }
+                case "animexport":
+                {
+                    // the Files page and Model Viewer animation export: a .ueanim (UE Format) file, the same file Fortnite Porting
+                    // writes, which Blender's UE Format add-on imports by dragging it into the viewport
+                    var exportAnim = provider.LoadPackageObject(stem) as UAnimationAsset ?? throw new InvalidDataException("this asset is not an animation");
+                    var animWork = Path.Combine(Path.GetTempPath(), "fuc_anim_" + Guid.NewGuid().ToString("N"));
+                    Directory.CreateDirectory(animWork);
+                    try
+                    {
+                        IReadOnlyList<ExportResult> animResults;
+                        try
+                        {
+                            var animSession = new ExportSession();
+                            animSession.Add(exportAnim);
+                            animResults = await animSession.RunAsync(animWork, new ExportOptions(meshFormat: EMeshFormat.UEFormat, exportMaterials: false, exportMorphTargets: false, socketFormat: ESocketFormat.None));
+                        }
+                        catch (Exception e) when (e is EntryPointNotFoundException or DllNotFoundException or BadImageFormatException)
+                        { throw new InvalidDataException("the animation decoder is missing from this build (" + e.GetType().Name + ": " + e.Message + ")", e); }
+                        var animFiles = Directory.GetFiles(animWork, "*.ueanim", SearchOption.AllDirectories);
+                        if (animFiles.Length == 0)
+                        {
+                            var animWhy = animResults.FirstOrDefault(r => !r.Success)?.Error?.Message;
+                            throw new InvalidDataException(animWhy ?? "the export produced no animation file");
+                        }
+                        Array.Sort(animFiles, StringComparer.OrdinalIgnoreCase);
+                        string? firstAnim = null;
+                        foreach (var animFile in animFiles)
+                        {
+                            var animDest = Path.Combine(outRoot, Path.GetFileName(animFile));
+                            File.Copy(animFile, animDest, true);
+                            firstAnim ??= animDest;
+                        }
+                        return firstAnim!;
+                    }
+                    finally { try { Directory.Delete(animWork, true); } catch { } }
+                }
                 case "meshthumb":
                 {
                     var obj = ResolveMesh(provider, stem);

@@ -4782,6 +4782,7 @@ function exportKindFor(it) {
   if (it.type === 'Texture') return 'texture'
   if (it.type === 'Sound') return 'sound'
   if (it.type === 'Mesh') return 'model'
+  if (it.type === 'Animation') return 'anim'
   return ''
 }
 
@@ -4834,7 +4835,7 @@ async function runExportFlow(paths, mode, dest) {
   }
   if (mode === 'properties') { await runExport('json', paths, { dir, direct }); return }
   if (mode === 'raw') { await runExport('raw', paths, { dir, direct }); return }
-  const groups = { texture: [], sound: [], model: [] }
+  const groups = { texture: [], sound: [], model: [], anim: [] }
   let skipped = 0
   paths.forEach(pth => {
     const k = exportKindFor(fileItems.get('f|' + pth))
@@ -4843,14 +4844,14 @@ async function runExportFlow(paths, mode, dest) {
   })
   const kinds = Object.keys(groups).filter(k => groups[k].length)
   if (!kinds.length) {
-    setStatus('None of the selected files are textures, sounds or meshes. Use Export to Unity for materials, or switch to Properties or Raw Data.')
+    setStatus('None of the selected files are textures, sounds, meshes or animations. Use Export to Unity for materials, or switch to Properties or Raw Data.')
     return
   }
   for (const k of kinds) {
     if (exportCancelled) break
     await runExport(k, groups[k], { dir, direct })
   }
-  if (skipped && !exportCancelled) setStatus('Exported ' + (paths.length - skipped) + ' of ' + paths.length + '. ' + skipped + ' were not textures, sounds or meshes.')
+  if (skipped && !exportCancelled) setStatus('Exported ' + (paths.length - skipped) + ' of ' + paths.length + '. ' + skipped + ' were not textures, sounds, meshes or animations.')
 }
 $('fileExpBtn').onclick = e => {
   e.stopPropagation()
@@ -4867,7 +4868,7 @@ document.addEventListener('click', () => {
 
 let exportRunning = false
 let exportCancelled = false
-const EXPORT_LABEL = { raw: 'raw files', json: 'JSON', texture: 'textures', sound: 'sounds', model: 'models' }
+const EXPORT_LABEL = { raw: 'raw files', json: 'JSON', texture: 'textures', sound: 'sounds', model: 'models', anim: 'animations' }
 
 function setExportBusy(on) {
   exportRunning = on

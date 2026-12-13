@@ -197,6 +197,17 @@ void clip(float x){if(x<0.)discard;}
     return out
   }
 
+  // GLSL ES only accepts constant expressions in a const initializer, and a call to one of the helper functions above is not one,
+  // so a const local that calls a helper (the film curve's log10 does) loses its const. Globals keep theirs.
+  function stripLocalConst(code) {
+    let depth = 0
+    return code.split('\n').map(line => {
+      const out = depth > 0 ? line.replace(/^(\s*)const\s+(?=(?:float|int|vec[234]|bool)\b)/, '$1') : line
+      depth += (line.match(/\{/g) || []).length - (line.match(/\}/g) || []).length
+      return out
+    }).join('\n')
+  }
+
   function convert(shaderText, opts) {
     opts = opts || {}
     const full = stripComments(shaderText)
@@ -250,6 +261,7 @@ void clip(float x){if(x<0.)discard;}
     for (const w of RESERVED) code = code.replace(new RegExp('(?<![\\w.])' + w + '\\b(?!\\s*\\()', 'g'), w + '_g')
     code = code.replace(/\(\s*(float|int|vec[234])\s*\)\s*([A-Za-z_][\w.]*|\d+(?:\.\d+)?)(?![\w.]|\s*[(\[])/g, '$1($2)')
     code = intsToFloats(code)
+    code = stripLocalConst(code)
     const names = { pow: 'hpow', max: 'hmax', min: 'hmin', step: 'hstep', mix: 'hmix', clamp: 'hclamp', smoothstep: 'hsmooth' }
     code = code.replace(/(?<![\w.])(pow|max|min|step|mix|clamp|smoothstep)(?=\s*\()/g, n => names[n])
     code = code.replace(/\b(vec[234])(\s+[A-Za-z_]\w*\s*=)(?!=)\s*([^;{}]+);/g, (all, type, lhs, rhs) => topArgs(rhs).length > 1 ? all : type + lhs + ' ' + type + '(' + rhs + ');')

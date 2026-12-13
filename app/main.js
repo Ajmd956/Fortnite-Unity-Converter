@@ -2888,9 +2888,10 @@ function loadViewerShader(dir) {
     manifest = JSON.parse(fs.readFileSync(path.join(folder, made.name + '.textures.json'), 'utf8'))
   } catch (e) { return null }
   const r = cg2glsl.convert(source)
-  if (!r.ok) return r
+  if (!r.ok) return Object.assign({ approximate: !!manifest.approximate }, r)
   if (r.samplers.length > 16) return { ok: false, reason: 'it uses more than 16 textures' }
   const list = manifest.textureList || []
+  r.approximate = !!manifest.approximate
   r.samplers = r.samplers.map(sampler => {
     const t = list.find(x => x.prop.replace(/_{2,}/g, '_u_') === sampler) || {}
     const file = t.name ? ['.png', '.jpg'].map(ext => path.join(folder, 'Textures', t.name + ext)).find(f => fs.existsSync(f)) : ''
@@ -2916,7 +2917,10 @@ async function viewerShader(matPath, wanted) {
     fs.mkdirSync(dir, { recursive: true })
     const output = await quietEngine(['--bridge', settings.bridge, '--material', matPath, '--out', dir, '--cache', path.join(previewDir, 'shader', '_cache'), '--no-gui'])
     const m = output.match(/wrote (.+?)\.shader/)
-    if (!m) return { ok: false, reason: 'it could not be converted: ' + (output.trim().split('\n').pop() || 'no output').slice(0, 300) }
+    if (!m) {
+      const lines = output.trim().split('\n').filter(Boolean)
+      return { ok: false, reason: 'it could not be converted: ' + (lines.pop() || 'no output').slice(0, 300), detail: lines.slice(-12).join('\n').slice(0, 1500) }
+    }
     fs.writeFileSync(path.join(dir, 'made.json'), JSON.stringify({ name: m[1] }))
     const made = loadViewerShader(dir) || { ok: false, reason: 'the converted shader could not be read' }
     // textures that could not be read are tried again next time instead of staying cached
@@ -2961,6 +2965,35 @@ ipcMain.handle('pvm:anim', async (_e, p) => {
   const up = await startTypeServer()
   if (!up) return { ok: false, error: 'The built-in API is not running, so the game files cannot be read.' }
   return previewExport('anim', p)
+})
+
+// Model Viewer: save the chosen animation as a .ueanim (UE Format) file, the file Blender's UE Format add-on takes by drag and drop
+ipcMain.handle('pvm:anim-export', async (e, p) => {
+  if (!multiFor(e) || typeof p !== 'string' || !p.startsWith('/')) return { ok: false, error: 'no animation was chosen' }
+  const up = await startTypeServer()
+  if (!up) return { ok: false, error: 'The built-in API is not running, so the game files cannot be read.' }
+  let tmp = ''
+  try {
+    tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fuc_ueanim_'))
+    const r = await askExport('animexport', packagePath(p), tmp)
+    if (!r || !r.ok) return { ok: false, error: (r && r.error) || 'The animation could not be exported.' }
+    const files = fs.readdirSync(tmp).filter(f => /\.ueanim$/i.test(f)).sort()
+    if (!files.length) return { ok: false, error: 'The export finished but produced no animation file.' }
+    const owner = BrowserWindow.fromWebContents(e.sender)
+    const outDir = path.join(exportDirNow(), EXPORT_DIRS.anim)
+    fs.mkdirSync(outDir, { recursive: true })
+    const sel = await dialog.showSaveDialog(owner, { defaultPath: path.join(outDir, files[0]), filters: [{ name: 'UE Format animation', extensions: ['ueanim'] }] })
+    if (sel.canceled || !sel.filePath) return { ok: false, cancelled: true }
+    fs.copyFileSync(path.join(tmp, files[0]), sel.filePath)
+    // an animation with more than one sequence comes out as several files; the rest go next to the first
+    const dir = path.dirname(sel.filePath)
+    for (const extra of files.slice(1)) fs.copyFileSync(path.join(tmp, extra), path.join(dir, extra))
+    return { ok: true, file: sel.filePath, count: files.length }
+  } catch (err) {
+    return { ok: false, error: String((err && err.message) || err) }
+  } finally {
+    if (tmp) try { fs.rmSync(tmp, { recursive: true, force: true }) } catch (err) {}
+  }
 })
 
 ipcMain.handle('pvm:job', async (e, id) => {
@@ -3366,7 +3399,7 @@ ipcMain.handle('preview:clearCache', () => {
   return { ok: true }
 })
 
-const EXPORT_DIRS = { raw: 'Raw', json: 'JSON', texture: 'Textures', sound: 'Sounds', model: 'Models' }
+const EXPORT_DIRS = { raw: 'Raw', json: 'JSON', texture: 'Textures', sound: 'Sounds', model: 'Models', anim: 'Animations' }
 let exporting = false
 let exportStop = false
 
@@ -3450,7 +3483,7 @@ ipcMain.handle('export:run', async (_e, payload) => {
       const out = outFor(paths[i])
       fs.mkdirSync(out, { recursive: true })
       send('export:progress', { kind, i: i + 1, n: paths.length, path: paths[i] })
-      const r = await askExport(kind === 'model' ? 'modelexport' : kind, paths[i], out)
+      const r = await askExport(kind === 'model' ? 'modelexport' : kind === 'anim' ? 'animexport' : kind, paths[i], out)
       if (r && r.ok && kind === 'model') modelToFbx(r)
       if (r && r.ok) dirs.push(out)
       results.push(Object.assign({ path: paths[i] }, r))

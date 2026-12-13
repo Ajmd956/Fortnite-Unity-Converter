@@ -15,6 +15,7 @@ contextBridge.exposeInMainWorld('pv', {
   shader: p => ipcRenderer.invoke('pvm:shader', p),
   anims: q => ipcRenderer.invoke('pvm:anims', q),
   anim: p => ipcRenderer.invoke('pvm:anim', p),
+  exportAnim: p => ipcRenderer.invoke('pvm:anim-export', p),
   openProps: p => ipcRenderer.invoke('pvm:open-props', p),
   openMaterial: p => ipcRenderer.invoke('pvm:open-material', p),
   thumb: p => ipcRenderer.invoke('pvm:thumb', p),
