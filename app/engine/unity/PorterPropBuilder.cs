@@ -10,6 +10,7 @@ using UnityEngine;
 public static partial class PorterPropBuilder
 {
     const float CmToM = 0.01f;
+    const float StreamColourPeakCap = 16f;
     const float LightIntensityScale = 1f;
 
     static List<string> log;
@@ -1268,10 +1269,15 @@ public static partial class PorterPropBuilder
         Vector3 ms = r.ContainsKey("meshScale") && r["meshScale"] != null ? P(V3(r["meshScale"])) : Vector3.one;
         Vector3 modScale = Vector3.one;
         bool scaleRange = false;
-        if (mod.ContainsKey("meshScale") && SafeVecMid(mod["meshScale"], out modScale, out scaleRange)
-            && Mathf.Abs(modScale.x) > 1e-4f && Mathf.Abs(modScale.y) > 1e-4f && Mathf.Abs(modScale.z) > 1e-4f)
+        if (mod.ContainsKey("meshScale") && SafeVecMid(mod["meshScale"], out modScale, out scaleRange))
         {
-            ms = Vector3.Scale(ms, P(modScale));
+            var usableScale = new Vector3(
+                Mathf.Abs(modScale.x) > 1e-4f ? modScale.x : 1f,
+                Mathf.Abs(modScale.y) > 1e-4f ? modScale.y : 1f,
+                Mathf.Abs(modScale.z) > 1e-4f ? modScale.z : 1f);
+            ms = Vector3.Scale(ms, P(usableScale));
+            if (usableScale != modScale)
+                log.Add("APPROX " + name + ": initial mesh scale " + modScale.ToString() + " has a zero axis, which is treated as 1 so the mesh keeps its thickness and its other axes still scale");
             if (scaleRange) log.Add("APPROX " + name + ": initial mesh scale is a random range in Unreal, the middle " + modScale.ToString() + " is used");
         }
         main.startSize3D = true;
@@ -1292,9 +1298,9 @@ public static partial class PorterPropBuilder
             if (perAxis)
             {
                 sol.separateAxes = true;
-                sol.x = new ParticleSystem.MinMaxCurve(1f, CurveFrom(values, "X"));
-                sol.y = new ParticleSystem.MinMaxCurve(1f, CurveFrom(values, "Z"));
-                sol.z = new ParticleSystem.MinMaxCurve(1f, CurveFrom(values, "Y"));
+                sol.x = AxisSizeCurve(values, "X");
+                sol.y = AxisSizeCurve(values, "Z");
+                sol.z = AxisSizeCurve(values, "Y");
                 log.Add("UNVERIFIED " + name + ": mesh scale changes differently on each axis over its life, applied as Unity's separate-axis size over lifetime with Unreal's Y and Z swapped like the other axes");
             }
             else
@@ -1441,17 +1447,36 @@ public static partial class PorterPropBuilder
         var cb = new AnimationCurve();
         var ca = new AnimationCurve();
         int steps = n > 1 ? n : 1;
-        float maxV = 0f;
+        float maxV = 0f, rawPeak = 0f;
+        bool hadNegative = false;
         for (int i = 0; i < steps; i++)
         {
             float t = steps > 1 ? i / (float)(steps - 1) : 0f;
             Color c = streamColor != null ? StreamCol(streamColor[i]) : (n > 0 ? Col(values[i]) : Color.white);
-            cr.AddKey(new Keyframe(t, start.r * c.r));
-            cg.AddKey(new Keyframe(t, start.g * c.g));
-            cb.AddKey(new Keyframe(t, start.b * c.b));
-            ca.AddKey(new Keyframe(t, start.a * c.a));
-            maxV = Mathf.Max(maxV, start.r * c.r, start.g * c.g, start.b * c.b);
+            float vr = start.r * c.r, vg = start.g * c.g, vb = start.b * c.b;
+            if (vr < 0f || vg < 0f || vb < 0f) hadNegative = true;
+            vr = Mathf.Max(0f, vr);
+            vg = Mathf.Max(0f, vg);
+            vb = Mathf.Max(0f, vb);
+            float peak = Mathf.Max(vr, Mathf.Max(vg, vb));
+            rawPeak = Mathf.Max(rawPeak, peak);
+            if (peak > StreamColourPeakCap)
+            {
+                float k = StreamColourPeakCap / peak;
+                vr *= k;
+                vg *= k;
+                vb *= k;
+            }
+            cr.AddKey(new Keyframe(t, vr));
+            cg.AddKey(new Keyframe(t, vg));
+            cb.AddKey(new Keyframe(t, vb));
+            ca.AddKey(new Keyframe(t, Mathf.Max(0f, start.a * c.a)));
+            maxV = Mathf.Max(maxV, vr, vg, vb);
         }
+        if (hadNegative)
+            log.Add("APPROX " + name + ": negative colour values (an averaging artefact of the replay) clamped to 0");
+        if (rawPeak > StreamColourPeakCap)
+            log.Add("APPROX " + name + ": colour peak " + rawPeak.ToString("0.###") + " scaled down to " + StreamColourPeakCap.ToString("0.###") + " with its hue kept, because Unreal's exposure and tone mapping tame values this large and Unity does not");
         LinearTangents(cr);
         LinearTangents(cg);
         LinearTangents(cb);
@@ -1615,7 +1640,7 @@ public static partial class PorterPropBuilder
         if (slot > 0) log.Add("STREAMS " + name + ": " + slot + " per-particle value(s) sent to the shader in Custom Data 2 (dynamic parameters" + (ageSlot >= 0f ? ", particle age" : "") + (randSlot >= 0f && !randStream ? ", particle random" : "") + "), the rest set as fixed values on the material copy");
         if (randStream) log.Add("STREAMS " + name + ": the particle random number is sent in Unity's Stable Random vertex stream (slot 4), as all 4 Custom Data 2 slots hold dynamic parameters");
         pr.sharedMaterials = copies;
-        log.Add("STREAMS " + name + ": particle colour (start colour x colour scale, up to " + maxV.ToString("0.###") + ", not clamped) is sent to the shader in Custom Data 1, so mesh vertex colours stay separate; materials copied per emitter with _PorterParticleStreams = 1");
+        log.Add("STREAMS " + name + ": particle colour (start colour x colour scale, up to " + maxV.ToString("0.###") + ") is sent to the shader in Custom Data 1, so mesh vertex colours stay separate; materials copied per emitter with _PorterParticleStreams = 1");
         return true;
     }
 
@@ -1736,6 +1761,15 @@ public static partial class PorterPropBuilder
         }
         for (int i = 0; i < c.length; i++) c.SmoothTangents(i, 0f);
         return c;
+    }
+
+    static ParticleSystem.MinMaxCurve AxisSizeCurve(List<object> values, string comp)
+    {
+        var c = CurveFrom(values, comp);
+        float peak = 0f;
+        for (int i = 0; i < c.length; i++) peak = Mathf.Max(peak, Mathf.Abs(c[i].value));
+        if (peak < 1e-4f) return new ParticleSystem.MinMaxCurve(1f);
+        return new ParticleSystem.MinMaxCurve(1f, c);
     }
 
     static Gradient BuildGradient(List<object> values, out float maxScale)
