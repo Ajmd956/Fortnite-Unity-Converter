@@ -1798,6 +1798,7 @@ ipcMain.handle('engine:convert', async (_e, payload) => {
     }
     await convertMaterial(materials[i], payload.name && materials.length === 1 ? payload.name : '', conversionsDir)
   }
+  if (made.length) installShaderGui(conversionsDir)
   if (made.length && !stopped) await swapShaderScriptsForDlls(conversionsDir)
   busy = false
   send('engine:state', { running: false, label: '' })
@@ -1889,7 +1890,7 @@ function runUnity(exe, args) {
 
 const DLL_SOURCES = {
   Runtime: ['TimeOfDayController.cs', 'PorterSkyRig.cs', 'PorterSkyLighting.cs', 'PorterHeightFog.cs', 'PorterObjectBounds.cs'],
-  Editor: ['TimeOfDayOverlay.cs', 'PorterTextureSetup.cs', 'PorterObjectBoundsMenu.cs']
+  Editor: ['TimeOfDayOverlay.cs', 'PorterTextureSetup.cs', 'PorterObjectBoundsMenu.cs', 'PorterShaderGUI.cs']
 }
 const DLL_GUIDS = { 'PorterRuntime.dll': 'a7c3e1d94b2f4a6e8c15d0b39f72e4a1', 'PorterEditor.dll': 'b8d4f2ea5c304b7f9d26e1c40a83f5b2' }
 const DLL_COVERED = new Set(DLL_SOURCES.Runtime.concat(DLL_SOURCES.Editor))
@@ -2015,6 +2016,16 @@ function dropCoveredScripts(dir) {
   }
 }
 
+function installShaderGui(outDir) {
+  try {
+    const to = path.join(outDir, 'Editor', 'PorterShaderGUI.cs')
+    fs.mkdirSync(path.dirname(to), { recursive: true })
+    fs.copyFileSync(path.join(unityScriptsDir(), 'PorterShaderGUI.cs'), to)
+  } catch (e) {
+    send('engine:log', 'The shader inspector script was not copied (' + e.message + '), so these shaders show Unity\'s default inspector.\n')
+  }
+}
+
 async function swapShaderScriptsForDlls(outDir) {
   const hasScripts = fs.existsSync(path.join(outDir, 'Editor', 'PorterTextureSetup.cs')) || fs.existsSync(path.join(outDir, 'PorterObjectBounds.cs'))
   if (!hasScripts) return
@@ -2030,7 +2041,7 @@ async function swapShaderScriptsForDlls(outDir) {
         fs.rmSync(path.join(outDir, 'Editor.meta'), { force: true })
       }
     } catch (e) {}
-    send('engine:log', 'The texture setup and object bounds scripts ship as a precompiled library in the Shared folder: drag Shared into your Unity project with the shaders.\n')
+    send('engine:log', 'The texture setup, object bounds and shader inspector scripts ship as a precompiled library in the Shared folder: drag Shared into your Unity project with the shaders.\n')
   } catch (e) {}
 }
 
@@ -2229,6 +2240,7 @@ async function runPropQueue(paths, payload, flag, outDir, rootName) {
       const margs = ['--bridge', settings.bridge, '--material', ref.replace(/\.\d+$/, '.' + short), '--out', shadersDir, '--cache', cacheDir]
       if (!isProp) margs.push('--expose-globals')
       if (skyRefs.includes(ref)) margs.push('--sky')
+      if (flag === '--particle-system') margs.push('--no-gui')
       const mres = await runEngine(margs)
       if (!/wrote (.+?)\.shader/.test(mres.output)) {
         if (!row.missing.includes(short)) row.missing.push(short)
@@ -2240,6 +2252,7 @@ async function runPropQueue(paths, payload, flag, outDir, rootName) {
     }
     shareSharedScripts(outDir)
     if (flag === '--particle-system') separateParticleHelpers(outDir)
+    else if (refs.length) installShaderGui(outDir)
     const sounds = []
     for (const mm of res.output.matchAll(/^sound: (.+)$/gm)) {
       const ref = mm[1].trim()

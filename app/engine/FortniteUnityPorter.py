@@ -3712,7 +3712,7 @@ def convert_fallback(src, entry, material, name, out):
         tr.warn("the shader's file path is %d characters, over Windows' %d-character limit: it was written anyway, but Unity may refuse to import it. Convert into a shorter output folder to avoid this" % (deepest, WINDOWS_PATH_LIMIT))
     os.makedirs(folder, exist_ok=True)
     with open(os.path.join(folder, shader_name + ".shader"), "w", encoding="utf-8") as fh:
-        fh.write(text)
+        fh.write(add_shader_gui(text))
     importer_path = os.path.join(out, "Editor", "PorterTextureSetup.cs")
     if not os.path.exists(importer_path):
         os.makedirs(os.path.dirname(importer_path), exist_ok=True)
@@ -3757,6 +3757,18 @@ def convert_fallback(src, entry, material, name, out):
         print("  note:", n)
     src.file_away(shader_name)
     return shader_name, tr
+
+
+SHADER_GUI = True
+
+
+def add_shader_gui(text):
+    """Point a converted shader at the Porter inspector (PorterShaderGUI.cs, which the app ships with the shaders)."""
+    end = text.rfind("}")
+    if not SHADER_GUI or end < 0 or "CustomEditor" in text:
+        return text
+    newline = "\r\n" if "\r\n" in text else "\n"
+    return text[:end] + '    CustomEditor "PorterShaderGUI"' + newline + text[end:]
 
 
 def convert(src, material=None, graph=None, entry_file=None, name=None, out=".", blend=None):
@@ -3845,7 +3857,7 @@ def convert(src, material=None, graph=None, entry_file=None, name=None, out=".",
         tr.warn("the shader's file path is %d characters, over Windows' %d-character limit: it was written anyway, but Unity may refuse to import it. Convert into a shorter output folder to avoid this" % (deepest, WINDOWS_PATH_LIMIT))
     os.makedirs(folder, exist_ok=True)
     with open(os.path.join(folder, shader_name + ".shader"), "w", encoding="utf-8") as fh:
-        fh.write(text)
+        fh.write(add_shader_gui(text))
     if "objradius" in tr.uses:
         bounds_path = os.path.join(out, "PorterObjectBounds.cs")
         bounds_cs = BOUNDS_CS.replace("__FLIP__", str(bool(LOCAL_X_FLIP))).replace("__XMIN__", "-mb.max.x" if LOCAL_X_FLIP else "mb.min.x").replace("__XMAX__", "-mb.min.x" if LOCAL_X_FLIP else "mb.max.x")
@@ -6627,6 +6639,7 @@ def main():
     ap.add_argument("--keep-local-x", action="store_true", help="do not mirror object-space X for LocalPosition in the pixel stage (the exported Unity mesh has X mirrored relative to Unreal, so mirroring is the default)")
     ap.add_argument("--seconds", type=float, default=6.0, help="with --particle-system: how many seconds of the system to play")
     ap.add_argument("--scripts", default=None, help="with --blueprint: folder holding the Unity scripts to copy")
+    ap.add_argument("--no-gui", action="store_true", help="do not point the shader at the Porter inspector (used where no scripts are shipped)")
     ap.add_argument("--sky", action="store_true", help="the material is on a sky dome: draw it first, behind everything, without writing depth")
     ap.add_argument("--expose-globals", action="store_true", help="show the parameter-collection values (the _C_ ones) as material properties instead of fixing them in the shader, so a script can animate them")
     ap.add_argument("--blueprint", metavar="PATH", help="convert a Blueprint (object path) to a Unity prefab: a sky dome, or a prop with lights, sounds and particle systems")
@@ -6661,6 +6674,8 @@ def main():
     HOLD_NODES = set(a.hold_node)
     global SHOW_ALL_PARAMS, EXTRA_HIDE, EXTRA_SHOW, SKY_MATERIAL, HARDCODE_GLOBALS
     SKY_MATERIAL = a.sky
+    global SHADER_GUI
+    SHADER_GUI = not a.no_gui
     if a.expose_globals:
         HARDCODE_GLOBALS = False
     SHOW_ALL_PARAMS = a.show_all_params

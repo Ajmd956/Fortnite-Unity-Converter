@@ -1,9 +1,6 @@
-## Fixed
-- Vertex animation (WPO) on converted particles now follows the effect's size: scale the prefab or change Start Size and the movement scales with it
-- Materials that multiply their cube map by Unreal's ambient cubemap tint were reading it as black. It now reads white, Unreal's default
-- Mesh particles with a random starting orientation in Unreal all pointed the same way. Each one now gets its own, unless the renderer also rotates the mesh
-- Drag now slows gravity and acceleration as well as the starting velocity on stateless emitters
-- Stateless emitters now send their Dynamic Parameters to the shader
+## Added
+- Converted shaders now have their own purple inspector in Unity, with a search box and collapsible sections
+- It comes with your conversions, so there is nothing extra to download. Shaders you converted earlier pick it up too once the new script is in your project
 
 ## Changed
-- Convert a particle system again to get these fixes
+- Convert something once, then copy the new Shared folder into your Unity project. If you imported UEPortShaderGUI.cs by hand, delete it

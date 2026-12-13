@@ -115,6 +115,12 @@ equivalent, so the app uses a stand-in and tells you when it does.
 Convert reads a material's editor graph from the game files and writes a Unity
 Built-in shader (Shader "UEPort/<name>") with its textures.
 
+- Each shader uses the Porter inspector in Unity: a search box, collapsible
+  sections and the app's purple theme. The script ships with your conversions
+  (in Shared, or in Editor without a Unity editor) and also attaches itself to
+  UEPort shaders you converted earlier. Particle Converter folders stay free of
+  scripts.
+
 - Parameters keep Unreal's values. A material instance's own values are written
   as the shader's defaults, so the instance converts as it looks in the game.
   Colours are stored so that Unity's colour pickers give back Unreal's linear
