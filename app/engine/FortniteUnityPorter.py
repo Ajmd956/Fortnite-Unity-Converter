@@ -3412,7 +3412,7 @@ def fb_role(name, asset=False):
         return "normal"
     if any(w in key for w in ("specularmask", "specmask", "pbrmask", "metallicroughness")) or key in ("specular", "masks"):
         return "mask"
-    if any(w in key for w in ("emissive", "emission", "glow")):
+    if "noise" not in key and any(w in key for w in ("emissive", "emission", "glow")):
         return "emissive"
     if "opacity" in key or "alphamask" in key or key == "alpha":
         return "opacity"
@@ -3657,6 +3657,8 @@ def build_fallback(entry, name):
         o.append("            emis *= _EmissiveColor.rgb;")
     if emis_int is not None and ("emissive" in picked or emis_vec is not None):
         o.append("            emis *= _EmissiveIntensity;")
+    if unlit and "emissive" in picked and "diffuse" in picked:
+        o.append("            emis += baseRgb;")
     if "opacity" in picked:
         o.append("            float alphaIn = tex2D(%s, uv).r;" % picked["opacity"]["prop"])
     elif bm in ("BLEND_Masked", "BLEND_Translucent", "BLEND_AlphaComposite", "BLEND_AlphaHoldout"):

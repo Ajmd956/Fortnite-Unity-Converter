@@ -3,3 +3,5 @@
 - Converter: the three modes are now a segmented control, and each path box shows how many paths you entered
 - My Shaders: search box, shader count, and badges for textures and cache on every row
 - Fix Shaders: the drop zone has its own buttons, queued shaders are a list with a file count, and the two options are toggles
+- Fixed the Unity script library failing to build with a ScriptableObject error (CS0012)
+- Materials without an editor graph: a noise texture is no longer used as the glow, and unlit ones keep their colour texture

@@ -28,8 +28,11 @@ public static class PorterDllBuild
             editorBuilder.buildTargetGroup = BuildTargetGroup.Standalone;
             editorBuilder.flags = AssemblyBuilderFlags.EditorAssembly;
             var refs = new List<string> { runtimeDll };
-            string core = FindEditorCoreModule();
+            string core = FindManagedDll("UnityEditor.CoreModule.dll");
             if (core != null) refs.Add(core);
+            // EditorWindow derives from ScriptableObject, which lives in UnityEngine.CoreModule (error CS0012 without it).
+            string engine = FindManagedDll("UnityEngine.CoreModule.dll");
+            if (engine != null && !refs.Contains(engine)) refs.Add(engine);
             editorBuilder.additionalReferences = refs.ToArray();
             editorBuilder.buildFinished += (p, m) =>
             {
@@ -49,13 +52,13 @@ public static class PorterDllBuild
 
     // The editor types (EditorWindow, AssetPostprocessor, ...) live in UnityEditor.CoreModule; the UnityEditor facade only
     // forwards to it, so the compiler needs the real assembly referenced too (error CS1069 otherwise).
-    static string FindEditorCoreModule()
+    static string FindManagedDll(string name)
     {
         try
         {
             string managed = Path.Combine(EditorApplication.applicationContentsPath, "Managed");
             if (!Directory.Exists(managed)) return null;
-            return Directory.GetFiles(managed, "UnityEditor.CoreModule.dll", SearchOption.AllDirectories).FirstOrDefault();
+            return Directory.GetFiles(managed, name, SearchOption.AllDirectories).FirstOrDefault();
         }
         catch (Exception) { return null; }
     }
