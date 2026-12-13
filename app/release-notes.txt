@@ -1,6 +1,5 @@
-## Added
-- Converted shaders now have their own purple inspector in Unity, with a search box and collapsible sections
-- It comes with your conversions, so there is nothing extra to download. Shaders you converted earlier pick it up too once the new script is in your project
-
 ## Changed
-- Convert something once, then copy the new Shared folder into your Unity project. If you imported UEPortShaderGUI.cs by hand, delete it
+- Converter, My Shaders and Fix Shaders have a new look that matches the rest of the app, with the same features as before
+- Converter: the three modes are now a segmented control, and each path box shows how many paths you entered
+- My Shaders: search box, shader count, and badges for textures and cache on every row
+- Fix Shaders: the drop zone has its own buttons, queued shaders are a list with a file count, and the two options are toggles
