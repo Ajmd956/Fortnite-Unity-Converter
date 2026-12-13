@@ -1766,7 +1766,8 @@ class Translator:
             self.uses.add("dpstreams")
             self.uses.add("pstreams")
             self.dpidx.add(idx)
-            v = self.tmp("PorterDP4(%s, _PorterDPSlot%d, %s, %s)" % (v.e, idx, "IN.pdp" if self.mode == "ps" else "v.texcoord2", "IN.pdp2" if self.mode == "ps" else "v.texcoord3"), 4)
+            d1, d2 = ("IN.pdp", "IN.pdp2") if self.mode == "ps" else ("v.texcoord2", "v.texcoord3")
+            v = self.tmp("PorterBaked%d(PorterDP4(%s, _PorterDPSlot%d, %s, %s), %s)" % (idx, v.e, idx, d1, d2, d1), 4)
             if out < 4:
                 return self.mask(v, [out])
             if out == 4:
@@ -2479,11 +2480,33 @@ float PorterParticleSize(appdata_porter v)
 {
     if (_PorterParticleStreams < 0.5 || _PorterSizeRef.w < 0.5) return 1.0;
     float now = length(mul(unity_ObjectToWorld, float4(v.vertex.xyz, 1.0)).xyz - v.texcoord3.yzw);
-    float born = _PorterSizeRef.w < 1.5 ? length(v.texcoord4.xyz * _PorterSizeRef.xyz) : 0.5 * length(_PorterSizeRef.xy);
-    if (_PorterSizeSlot > -0.5) born *= dot(v.texcoord2, step(abs(float4(0.0, 1.0, 2.0, 3.0) - _PorterSizeSlot), 0.5));
+    float3 grow = float3(1.0, 1.0, 1.0);
+    if (_PorterSizeSlot > 7.5) grow = PorterSizeCurve(PorterCurveTime(v.texcoord2)).xyz;
+    float born = _PorterSizeRef.w < 1.5 ? length(v.texcoord4.xyz * _PorterSizeRef.xyz * grow) : 0.5 * length(_PorterSizeRef.xy * grow.xy);
+    if (_PorterSizeSlot > -0.5 && _PorterSizeSlot < 7.5) born *= dot(v.texcoord2, step(abs(float4(0.0, 1.0, 2.0, 3.0) - _PorterSizeSlot), 0.5));
     return born < 0.00001 ? 1.0 : now / born;
 }
 """
+
+PORTER_CURVE_KEYS = 16
+
+PORTER_CURVE_AGE = """
+float PorterCurveTime(float4 d)
+{
+    return saturate(dot(d, step(abs(float4(0.0, 1.0, 2.0, 3.0) - _PorterCurveAge), 0.5)));
+}
+"""
+
+
+def porter_curve_function(fname, prefix):
+    """A curve over particle age stored as evenly spaced material vectors, for values that found no free Custom Data slot."""
+    last = PORTER_CURVE_KEYS - 1
+    lines = ["float4 %s(float t)" % fname, "{", "    float a = t * %d.0;" % last]
+    lines.append("    float4 c = %s0 * saturate(1.0 - abs(a));" % prefix)
+    lines += ["    c += %s%d * saturate(1.0 - abs(a - %d.0));" % (prefix, j, j) for j in range(1, PORTER_CURVE_KEYS)]
+    lines += ["    return c;", "}"]
+    return lines
+
 
 PORTER_DP_HELPERS = """
 float PorterDP1(float b, float s, float4 d, float4 e)
@@ -2971,6 +2994,12 @@ def build(src, entry, name, graph_path, blend=None, two_sided=None):
     if wpo_particle:
         o.append('        [HideInInspector] _PorterSizeRef ("Particle Size Reference", Vector) = (0, 0, 0, 0)')
         o.append('        [HideInInspector] _PorterSizeSlot ("Particle Size Slot", Float) = -1')
+    curve_prefixes = ["_PorterDPKey%d_" % i for i in sorted(tr.dpidx)] + (["_PorterSizeKey"] if wpo_particle else [])
+    if curve_prefixes:
+        o.append('        [HideInInspector] _PorterCurveAge ("Particle Curve Age Slot", Float) = -1')
+        for prefix in curve_prefixes:
+            for j in range(PORTER_CURVE_KEYS):
+                o.append('        [HideInInspector] %s%d ("Particle Curve Key", Vector) = (0, 0, 0, 0)' % (prefix, j))
     if bm == "BLEND_Masked":
         o.append('        [HideInInspector] _Cutoff ("Mask Clip", Range(0, 1)) = %s' % pf(clip))
     for i in sorted(tr.dpidx):
@@ -3120,6 +3149,19 @@ def build(src, entry, name, graph_path, blend=None, two_sided=None):
             o.append("        float4 _DP_Dynamic_Parameter_%d_UE;" % i)
     for prop in sorted(tr.slotprops):
         o.append("        float %s;" % prop)
+    if curve_prefixes:
+        o.append("        float _PorterCurveAge;")
+        for prefix in curve_prefixes:
+            o.extend("        float4 %s%d;" % (prefix, j) for j in range(PORTER_CURVE_KEYS))
+        o.extend("        " + l if l else "" for l in PORTER_CURVE_AGE.strip("\n").split("\n"))
+        if wpo_particle:
+            o.extend("        " + l for l in porter_curve_function("PorterSizeCurve", "_PorterSizeKey"))
+        for i in sorted(tr.dpidx):
+            o.extend("        " + l for l in porter_curve_function("PorterDPCurve%d" % i, "_PorterDPKey%d_" % i))
+            o.append("        float4 PorterBaked%d(float4 v, float4 d)" % i)
+            o.append("        {")
+            o.append("            return lerp(v, PorterDPCurve%d(PorterCurveTime(d)), step(7.5, _PorterDPSlot%d));" % (i, i))
+            o.append("        }")
     if not unlit:
         o.append("        float _FlipNormalY;")
     if cloud_tone:

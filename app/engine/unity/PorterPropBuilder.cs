@@ -1500,13 +1500,13 @@ public static partial class PorterPropBuilder
         int slot = 0;
         var dpBase = new Dictionary<int, Vector4>();
         var dpSlot = new Dictionary<int, Vector4>();
+        var moving = new List<DPValue>();
         foreach (var dpo in dpList)
         {
             var dp = D(dpo);
             int idx = (int)N(dp["index"], 0);
             var comps = L(dp["comps"]);
             var bv = Vector4.zero;
-            var sv = new Vector4(-1f, -1f, -1f, -1f);
             for (int k = 0; k < 4 && k < comps.Count; k++)
             {
                 var cc = D(comps[k]);
@@ -1518,28 +1518,32 @@ public static partial class PorterPropBuilder
                 }
                 float mid;
                 var curve = DataCurve(cc, mode, out mid);
-                if (slot >= 4)
-                {
-                    bv[k] = mid;
-                    log.Add("NOT APPLIED " + name + ": " + S(dp["attr"]) + " component " + "xyzw"[k] + " has no free Custom Data slot, held at " + mid.ToString("0.###"));
-                    continue;
-                }
-                slotCurves[slot] = curve;
-                sv[k] = slot;
-                slot++;
+                moving.Add(new DPValue { index = idx, comp = k, mode = mode, curve = curve, mid = mid, attr = S(dp["attr"]) });
             }
             dpBase[idx] = bv;
-            dpSlot[idx] = sv;
+            dpSlot[idx] = new Vector4(-1f, -1f, -1f, -1f);
         }
-        bool wantAge = false, wantRand = false;
+        bool wantAge = false, wantRand = false, wantSize = false, canBake = true;
         foreach (var sm in shared)
         {
             if (sm.HasProperty("_PorterAgeSlot")) wantAge = true;
             if (sm.HasProperty("_PorterRandSlot")) wantRand = true;
+            if (sm.HasProperty("_PorterSizeRef")) wantSize = true;
+            if (!sm.HasProperty("_PorterCurveAge")) canBake = false;
         }
-        float ageSlot = -1f, randSlot = -1f;
-        bool randStream = false;
-        if (wantAge)
+        Vector4 sizeRef = Vector4.zero;
+        if (wantSize) sizeRef = SizeReference(ps, pr);
+        var sol = ps.sizeOverLifetime;
+        bool sizeMoves = wantSize && sizeRef.w > 0.5f && sol.enabled;
+
+        // Custom Data 2 only has 4 slots. A value that only follows the particle's age does not need one of its own:
+        // its curve goes into the material and the shader reads it with the age, which takes a single shared slot.
+        int randomValues = 0;
+        foreach (var v in moving)
+            if (v.mode != "curve") randomValues++;
+        bool crowded = moving.Count + (wantAge ? 1 : 0) + (sizeMoves ? 1 : 0) > 4 || (sizeMoves && sol.separateAxes);
+        float ageSlot = -1f, curveAge = -1f;
+        if (wantAge || (canBake && crowded && randomValues < 4))
         {
             if (slot < 4)
             {
@@ -1547,8 +1551,44 @@ public static partial class PorterPropBuilder
                 ageSlot = slot;
                 slot++;
             }
-            else log.Add("NOT APPLIED " + name + ": the shader reads the particle age (ParticleRelativeTime) but all 4 Custom Data slots are taken by dynamic parameters, so it reads 0");
         }
+        if (canBake) curveAge = ageSlot;
+
+        var baked = new List<DPValue>();
+        for (int pass = 0; pass < 2; pass++)
+        {
+            foreach (var v in moving)
+            {
+                // random values go first, only they need a slot of their own
+                if ((v.mode == "curve") != (pass == 1)) continue;
+                var sv = dpSlot[v.index];
+                if (slot < 4)
+                {
+                    slotCurves[slot] = v.curve;
+                    sv[v.comp] = slot;
+                    slot++;
+                }
+                else if (curveAge >= 0f && v.mode != "range")
+                {
+                    sv[v.comp] = BakedCurveSlot;
+                    baked.Add(v);
+                    if (v.mode != "curve")
+                        log.Add("APPROX " + name + ": " + v.attr + " component " + "xyzw"[v.comp] + " is random between particles but no Custom Data slot is free, every particle follows the average curve");
+                }
+                else
+                {
+                    var bv = dpBase[v.index];
+                    bv[v.comp] = v.mid;
+                    dpBase[v.index] = bv;
+                    log.Add("NOT APPLIED " + name + ": " + v.attr + " component " + "xyzw"[v.comp] + " has no free Custom Data slot, held at " + v.mid.ToString("0.###"));
+                }
+                dpSlot[v.index] = sv;
+            }
+        }
+        if (wantAge && ageSlot < 0f)
+            log.Add("NOT APPLIED " + name + ": the shader reads the particle age (ParticleRelativeTime) but all 4 Custom Data slots are taken by dynamic parameters, so it reads 0");
+        float randSlot = -1f;
+        bool randStream = false;
         if (wantRand)
         {
             if (slot < 4)
@@ -1565,16 +1605,10 @@ public static partial class PorterPropBuilder
                 randStream = true;
             }
         }
-        bool wantSize = false;
-        foreach (var sm in shared)
-            if (sm.HasProperty("_PorterSizeRef")) wantSize = true;
-        Vector4 sizeRef = Vector4.zero;
         float sizeSlot = -1f;
         if (wantSize)
         {
-            sizeRef = SizeReference(ps, pr);
-            var sol = ps.sizeOverLifetime;
-            if (sizeRef.w > 0.5f && sol.enabled)
+            if (sizeMoves)
             {
                 if (!sol.separateAxes && slot < 4)
                 {
@@ -1582,6 +1616,7 @@ public static partial class PorterPropBuilder
                     sizeSlot = slot;
                     slot++;
                 }
+                else if (curveAge >= 0f) sizeSlot = BakedCurveSlot;
                 else log.Add("APPROX " + name + ": no Custom Data slot for the size curve, so vertex animation also grows and shrinks with the particle's size over its life");
             }
             if (sizeRef.w < 0.5f) log.Add("NOT APPLIED " + name + ": vertex animation cannot follow this renderer's particle size");
@@ -1635,13 +1670,46 @@ public static partial class PorterPropBuilder
             if (cm.HasProperty("_PorterRandSlot")) cm.SetFloat("_PorterRandSlot", randSlot);
             if (cm.HasProperty("_PorterSizeRef")) cm.SetVector("_PorterSizeRef", sizeRef);
             if (cm.HasProperty("_PorterSizeSlot")) cm.SetFloat("_PorterSizeSlot", sizeSlot);
+            if (cm.HasProperty("_PorterCurveAge")) cm.SetFloat("_PorterCurveAge", curveAge);
+            foreach (var v in baked) SetCurveKeys(cm, "_PorterDPKey" + v.index + "_", v.comp, v.curve);
+            if (sizeSlot == BakedCurveSlot)
+            {
+                SetCurveKeys(cm, "_PorterSizeKey", 0, sol.separateAxes ? sol.x : sol.size);
+                SetCurveKeys(cm, "_PorterSizeKey", 1, sol.separateAxes ? sol.y : sol.size);
+                SetCurveKeys(cm, "_PorterSizeKey", 2, sol.separateAxes ? sol.z : sol.size);
+            }
             EditorUtility.SetDirty(cm);
         }
         if (slot > 0) log.Add("STREAMS " + name + ": " + slot + " per-particle value(s) sent to the shader in Custom Data 2 (dynamic parameters" + (ageSlot >= 0f ? ", particle age" : "") + (randSlot >= 0f && !randStream ? ", particle random" : "") + "), the rest set as fixed values on the material copy");
         if (randStream) log.Add("STREAMS " + name + ": the particle random number is sent in Unity's Stable Random vertex stream (slot 4), as all 4 Custom Data 2 slots hold dynamic parameters");
         pr.sharedMaterials = copies;
+        if (baked.Count > 0 || sizeSlot == BakedCurveSlot)
+            log.Add("STREAMS " + name + ": " + baked.Count + " Dynamic Parameter curve(s)" + (sizeSlot == BakedCurveSlot ? " and the size curve" : "") + " stored in the material and read by particle age");
         log.Add("STREAMS " + name + ": particle colour (start colour x colour scale, up to " + maxV.ToString("0.###") + ") is sent to the shader in Custom Data 1, so mesh vertex colours stay separate; materials copied per emitter with _PorterParticleStreams = 1");
         return true;
+    }
+
+    class DPValue
+    {
+        public int index, comp;
+        public string mode, attr;
+        public ParticleSystem.MinMaxCurve curve;
+        public float mid;
+    }
+
+    // A slot number the shader reads as "use the curve stored in the material". Must match PORTER_CURVE_KEYS in the shader converter.
+    const float BakedCurveSlot = 8f;
+    const int CurveKeys = 16;
+
+    static void SetCurveKeys(Material m, string prefix, int comp, ParticleSystem.MinMaxCurve curve)
+    {
+        for (int j = 0; j < CurveKeys; j++)
+        {
+            if (!m.HasProperty(prefix + j)) return;
+            var key = m.GetVector(prefix + j);
+            key[comp] = curve.Evaluate(j / (CurveKeys - 1f), 0.5f);
+            m.SetVector(prefix + j, key);
+        }
     }
 
     static void LinearTangents(AnimationCurve c)

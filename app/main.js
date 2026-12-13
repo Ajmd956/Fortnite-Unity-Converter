@@ -2234,7 +2234,9 @@ async function runPropQueue(paths, payload, flag, outDir, rootName) {
       if (stopped) break
       const short = ref.slice(ref.lastIndexOf('/') + 1).split('.')[0]
       const isSkyShader = !isProp && (skyRefs.includes(ref) || /sky|sundandmoon|sunandmoon|moon|bakedclouds|cloud/i.test(short))
-      if (!isSkyShader && fs.existsSync(path.join(shadersDir, short, short + '.shader'))) continue
+      // a shader left by an older version of the app is converted again, so fixes to the converter reach it
+      const stamp = path.join(shadersDir, short, '.porter-version')
+      if (!isSkyShader && fs.existsSync(path.join(shadersDir, short, short + '.shader')) && fs.existsSync(stamp) && fs.readFileSync(stamp, 'utf8') === appVer()) continue
       send('engine:log', '\nmaterial used by ' + nm[1] + ': ' + ref + '\n')
       // game-wide values (the _C_ ones) stay editable properties so the day cycle can animate them; a sky dome's material draws behind everything
       const margs = ['--bridge', settings.bridge, '--material', ref.replace(/\.\d+$/, '.' + short), '--out', shadersDir, '--cache', cacheDir]
@@ -2242,6 +2244,7 @@ async function runPropQueue(paths, payload, flag, outDir, rootName) {
       if (skyRefs.includes(ref)) margs.push('--sky')
       if (flag === '--particle-system') margs.push('--no-gui')
       const mres = await runEngine(margs)
+      if (/wrote (.+?)\.shader/.test(mres.output) && fs.existsSync(path.join(shadersDir, short))) fs.writeFileSync(stamp, appVer())
       if (!/wrote (.+?)\.shader/.test(mres.output)) {
         if (!row.missing.includes(short)) row.missing.push(short)
         const kind = classifyFailure(mres.output)

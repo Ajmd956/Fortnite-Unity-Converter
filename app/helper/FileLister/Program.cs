@@ -197,7 +197,7 @@ try
                 var game = new GameContext
                 {
                     Provider = provider,
-                    BuildVersion = string.IsNullOrWhiteSpace(info?.Version) ? "unknown" : info!.Version!
+                    BuildVersion = string.IsNullOrWhiteSpace(info?.Version) ? CacheNameFor(mappingsPath) : info!.Version!
                 };
                 var materials = new MaterialService(game);
                 AssetExport.Materials = materials;
@@ -490,6 +490,14 @@ static async Task LoadTextureStreamingAsync(HttpClient http, DefaultFileProvider
     {
         Say("status: Streamed textures failed to load (" + ex.Message.Replace('\r', ' ').Replace('\n', ' ') + "), textures will be low resolution");
     }
+}
+
+// A custom profile has no version from the service, so the cache folder is named after the mappings file, which changes with the game build.
+static string CacheNameFor(string? mappings)
+{
+    if (mappings is null || !File.Exists(mappings)) return "unknown";
+    var build = System.Text.RegularExpressions.Regex.Match(Path.GetFileName(mappings), @"Release-[0-9.]+-CL-[0-9]+");
+    return build.Success ? "custom-" + build.Value : "custom-" + new FileInfo(mappings).Length;
 }
 
 static async Task<VersionInfo?> LoadKeysAsync(HttpClient http, string cache, string version, string keysFile)
