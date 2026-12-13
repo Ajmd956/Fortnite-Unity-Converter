@@ -3839,6 +3839,8 @@ def convert(src, material=None, graph=None, entry_file=None, name=None, out=".",
         tr.notes.append("%s is a base material, so every parameter is the graph's own default, which is what the game uses" % shader_name)
     elif not (entry.get("scalars") or entry.get("vectors") or entry.get("textures")):
         tr.warn("no material-instance data was loaded (entry has no scalars, vectors or textures): every parameter is the parent graph's default, so an MI_ / _Inst material will look different. Convert with --material while the app is running, or pass --entry")
+    elif tr.override_hits == 0 and not re.match(r"^MI_|_Inst(_?\d+)?$", shader_name):
+        tr.notes.append("%s is a base material whose stored values matched no graph parameter, so every parameter is the graph's own default, which is what the game uses" % shader_name)
     elif tr.override_hits == 0:
         tr.warn("the material-instance data matched none of the graph's parameters (names differ?)")
     else:

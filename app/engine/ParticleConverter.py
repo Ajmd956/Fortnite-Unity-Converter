@@ -420,6 +420,8 @@ PLACEHOLDER_LIFETIME = 2.0
 PLACEHOLDER_SPRITE_CM = 50.0
 PLACEHOLDER_DEFAULT_COUNT = 32
 PLACEHOLDER_MAX_COUNT = 200
+PLACEHOLDER_SPEED_XY_CM = 150.0
+PLACEHOLDER_SPEED_Z_CM = (100.0, 300.0)
 
 
 def _float(v, default=0.0):
@@ -475,6 +477,10 @@ def gpu_placeholder_spec(loader, system, handle, version):
     if sprite:
         s = PLACEHOLDER_SPRITE_CM
         mods["spriteSize"] = {"min": xyz([s, s, 0.0]), "max": xyz([s, s, 0.0])}
+        if any(r.get("alignment") == "VelocityAligned" for r in renderers):
+            h = PLACEHOLDER_SPEED_XY_CM
+            mods["velocity"] = {"min": xyz([-h, -h, PLACEHOLDER_SPEED_Z_CM[0]]), "max": xyz([h, h, PLACEHOLDER_SPEED_Z_CM[1]])}
+            mods["velocityType"] = "Linear"
     else:
         mods["meshScale"] = {"min": xyz([1.0, 1.0, 1.0]), "max": xyz([1.0, 1.0, 1.0])}
     fixed = bool(version.get("bFixedBounds")) or "Fixed" in str(version.get("CalculateBoundsMode"))
@@ -486,7 +492,7 @@ def gpu_placeholder_spec(loader, system, handle, version):
             ("spread over its fixed bounds " + str([round(x) for x in box[0]]) + " to " + str([round(x) for x in box[1]]) + " cm") if box is not None else "no usable bounds, spawns at its origin",
             "local space" if bool(version.get("bLocalSpace", False)) else "world space"]
     note("INFERRED", name + ": GPU emitter placeholder, its simulation lives only in the GPU shader so its real spawn, motion, size and colour could not be read. Built from what the asset stores (" + "; ".join(kept) +
-         "). Guessed: lifetime " + str(life) + " s, " + ("sprite size " + str(int(PLACEHOLDER_SPRITE_CM)) + " cm" if sprite else "mesh scale 1") + ", spawn rate " + str(round(count / life, 1)) + " per second" + (" (allocation mode " + mode + ")" if mode else ""))
+         "). Guessed: lifetime " + str(life) + " s, " + ("sprite size " + str(int(PLACEHOLDER_SPRITE_CM)) + " cm" if sprite else "mesh scale 1") + (", upward spread velocity so the velocity-aligned sprite has a direction" if "velocity" in mods else "") + ", spawn rate " + str(round(count / life, 1)) + " per second" + (" (allocation mode " + mode + ")" if mode else ""))
     return {
         "name": name,
         "local": bool(version.get("bLocalSpace", False)),

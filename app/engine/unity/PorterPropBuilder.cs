@@ -440,7 +440,7 @@ public static partial class PorterPropBuilder
         if (isMesh) BuildMeshParticle(ps, pr, mod, D(rends[0]), name);
         else if (isRibbon) BuildRibbonParticle(ps, pr, mod, D(rends[0]), name);
         else if (isLight) BuildLightParticle(ps, pr, mod, D(rends[0]), name);
-        else BuildSpriteParticle(ps, pr, mod, rends.Count > 0 ? D(rends[0]) : null, name);
+        else BuildSpriteParticle(ps, pr, mod, rends.Count > 0 ? D(rends[0]) : null, name, e.ContainsKey("placeholder") && B(e["placeholder"], false));
         if (isDecal) BuildDecalParticle(pr, name);
         if (!isRibbon && !isLight) BuildRotation(ps, mod, isMesh, name);
         if (!isRibbon && !isLight) BuildRotationFit(ps, mod, name);
@@ -1047,7 +1047,7 @@ public static partial class PorterPropBuilder
         return new ParticleSystem.MinMaxCurve(1f, ca, cb);
     }
 
-    static void BuildSpriteParticle(ParticleSystem ps, ParticleSystemRenderer pr, Dictionary<string, object> mod, Dictionary<string, object> r, string name)
+    static void BuildSpriteParticle(ParticleSystem ps, ParticleSystemRenderer pr, Dictionary<string, object> mod, Dictionary<string, object> r, string name, bool placeholder = false)
     {
         Vector3 smin = new Vector3(100, 100, 0), smax = new Vector3(100, 100, 0);
         if (mod.ContainsKey("spriteSize") && mod["spriteSize"] != null) VecRange(mod["spriteSize"], out smin, out smax);
@@ -1076,9 +1076,10 @@ public static partial class PorterPropBuilder
         if (S(r["alignment"]) == "VelocityAligned")
         {
             pr.renderMode = ParticleSystemRenderMode.Stretch;
-            pr.velocityScale = 0f;
-            pr.lengthScale = 1f;
-            log.Add("APPROX " + name + ": velocity-aligned sprite mapped to Stretched Billboard (check width/length visually)");
+            float widthMid = (smin.x + smax.x) * 0.5f, heightMid = (smin.y + smax.y) * 0.5f;
+            pr.lengthScale = widthMid > 1e-6f ? Mathf.Max(0.01f, heightMid / widthMid) : 1f;
+            pr.velocityScale = placeholder ? 0.1f : 0f;
+            log.Add("APPROX " + name + ": velocity-aligned sprite mapped to Stretched Billboard, length scale " + pr.lengthScale.ToString("0.###") + " from the sprite's height over width" + (placeholder ? ", speed scale 0.1 because its motion is a placeholder" : "") + " (check width/length visually)");
         }
         else
         {
