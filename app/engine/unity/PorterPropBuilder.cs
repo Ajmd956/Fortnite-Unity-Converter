@@ -1244,10 +1244,25 @@ public static partial class PorterPropBuilder
             // roll, pitch, yaw ranges as Unity X, Z, Y (yaw turns the other way, see RotatorToQuaternion)
             Vector3 a, b;
             VecRange(mod["meshOrientation"], out a, out b);
-            main.startRotationX = new ParticleSystem.MinMaxCurve(a.x * Mathf.Deg2Rad, b.x * Mathf.Deg2Rad);
-            main.startRotationY = new ParticleSystem.MinMaxCurve(-b.z * Mathf.Deg2Rad, -a.z * Mathf.Deg2Rad);
-            main.startRotationZ = new ParticleSystem.MinMaxCurve(a.y * Mathf.Deg2Rad, b.y * Mathf.Deg2Rad);
-            log.Add("APPROX " + name + ": each particle gets its own orientation from the range (roll, pitch, yaw) " + a.ToString("0.#") + " to " + b.ToString("0.#"));
+            bool rollZero = Mathf.Abs(a.x) < 0.01f && Mathf.Abs(b.x) < 0.01f;
+            bool pitchZero = Mathf.Abs(a.y) < 0.01f && Mathf.Abs(b.y) < 0.01f;
+            bool nearlyFull = Mathf.Abs(b.x - a.x) >= 270f && Mathf.Abs(b.z - a.z) >= 270f;
+            if (!rollZero && !pitchZero && nearlyFull)
+            {
+                float fullTurn = 2f * Mathf.PI;
+                main.startRotationX = new ParticleSystem.MinMaxCurve(0f, fullTurn);
+                main.startRotationY = new ParticleSystem.MinMaxCurve(0f, fullTurn);
+                main.startRotationZ = new ParticleSystem.MinMaxCurve(0f, fullTurn);
+                log.Add("APPROX " + name + ": roll and yaw cover almost a full turn and pitch varies too, so each particle gets a random orientation about all three axes; Unity applies roll and pitch in a different order than Unreal, so the replayed range (roll, pitch, yaw) " + a.ToString("0.#") + " to " + b.ToString("0.#") + " was not used");
+            }
+            else
+            {
+                main.startRotationX = new ParticleSystem.MinMaxCurve(a.x * Mathf.Deg2Rad, b.x * Mathf.Deg2Rad);
+                main.startRotationY = new ParticleSystem.MinMaxCurve(-b.z * Mathf.Deg2Rad, -a.z * Mathf.Deg2Rad);
+                main.startRotationZ = new ParticleSystem.MinMaxCurve(a.y * Mathf.Deg2Rad, b.y * Mathf.Deg2Rad);
+                string orderNote = rollZero || pitchZero ? "" : "; roll and pitch both vary and Unity applies them in a different order than Unreal, so the orientation can be off";
+                log.Add("APPROX " + name + ": each particle gets its own orientation from the range (roll, pitch, yaw) " + a.ToString("0.#") + " to " + b.ToString("0.#") + orderNote);
+            }
         }
         Vector3 ms = r.ContainsKey("meshScale") && r["meshScale"] != null ? P(V3(r["meshScale"])) : Vector3.one;
         Vector3 modScale = Vector3.one;
