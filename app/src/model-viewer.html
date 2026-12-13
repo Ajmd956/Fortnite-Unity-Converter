@@ -63,6 +63,10 @@ button{font-family:inherit;outline:none;border:none;color:inherit;background:non
 #pkn{font-size:12px;color:var(--muted);min-height:16px;}
 #pick .pkb{display:flex;justify-content:flex-end;}
 #pick .pkb .btn{padding:0 18px;}
+#mats{position:absolute;left:12px;top:12px;display:none;align-items:center;gap:8px;height:28px;padding:0 12px;border-radius:14px;background:var(--btn);box-shadow:var(--shadow);font-size:12px;color:var(--muted);z-index:1;}
+#mats.on{display:flex;}
+#mats .ring{width:12px;height:12px;border-width:2px;}
+#mats.done .ring{display:none;}
 #msg{position:absolute;inset:8px;display:none;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;padding:24px;background:var(--content);z-index:2;}
 #msg h3{font-size:17px;color:#f5b942;font-weight:600;}
 #msg p{font-size:13px;color:var(--muted);max-width:520px;line-height:1.5;user-select:text;overflow-wrap:anywhere;}
@@ -81,6 +85,7 @@ button{font-family:inherit;outline:none;border:none;color:inherit;background:non
 <div id="content">
   <div id="grid">
     <div id="view"><canvas id="gl" tabindex="0"></canvas>
+      <div id="mats"><div class="ring"></div><span id="matsText"></span></div>
       <div id="bar"><button class="ib" id="bPlay"></button><input type="range" id="bSeek" min="0" max="1000" value="0"><span id="bTime">0.00 / 0.00</span><span id="bName"></span><button class="ib" id="bClr" title="Remove animation"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z"/></svg></button></div>
     </div>
     <div id="side">
@@ -256,10 +261,14 @@ function buildScene(g) {
           tan[i * 3] = X / l; tan[i * 3 + 1] = Y / l; tan[i * 3 + 2] = Z / l
         }
       } else tan = buildTangents(pos, nrm, uv, idx, nv)
-      const lay = new Float32Array(nv)
-      if (prim.attributes.TEXCOORD_1 !== undefined) {
-        const u1 = accessor(g, prim.attributes.TEXCOORD_1)
-        for (let i = 0; i < nv; i++) lay[i] = u1[i * 2]
+      // second UV set; (0, 1) reads as (0, 0) in the shader when the mesh has none
+      const lay = new Float32Array(nv * 2)
+      if (prim.attributes.TEXCOORD_1 !== undefined) lay.set(accessor(g, prim.attributes.TEXCOORD_1))
+      else for (let i = 0; i < nv; i++) lay[i * 2 + 1] = 1
+      const col = new Float32Array(nv * 4).fill(1)
+      if (prim.attributes.COLOR_0 !== undefined) {
+        const c0 = accessor(g, prim.attributes.COLOR_0), size = c0.length / nv
+        for (let i = 0; i < nv; i++) for (let c = 0; c < size; c++) col[i * 4 + c] = c0[i * size + c]
       }
       const det = m[0] * (m[5] * m[10] - m[9] * m[6]) - m[4] * (m[1] * m[10] - m[9] * m[2]) + m[8] * (m[1] * m[6] - m[5] * m[2])
       const mat = prim.material !== undefined ? (J.materials || [])[prim.material] : null
@@ -277,7 +286,7 @@ function buildScene(g) {
           rtan: prim.attributes.TANGENT !== undefined ? accessor(g, prim.attributes.TANGENT) : null
         }
       }
-      batches.push({ sk, pos, nrm, tan, uv, lay, idx, tex: tex === undefined ? -1 : tex, matName: (mat && mat.name) || '', matIndex: prim.material === undefined ? -1 : prim.material, mirror: det < 0 ? -1 : 1 })
+      batches.push({ sk, pos, nrm, tan, uv, lay, col, idx, tex: tex === undefined ? -1 : tex, matName: (mat && mat.name) || '', matIndex: prim.material === undefined ? -1 : prim.material, mirror: det < 0 ? -1 : 1 })
     }
   }
   function walk(i, parent) {
@@ -309,17 +318,19 @@ function showMsg(html) { const m = $('msg'); m.innerHTML = html; m.style.display
 function hideMsg() { $('msg').style.display = 'none' }
 
 let prog = null, gprog = null, U = {}, GU = {}, gridVao = null, defaults = []
+let meshVS = ''
+const programs = new Map()
 function sh(t, s) { const x = gl.createShader(t); gl.shaderSource(x, s); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(x)); return x }
 function link(vs, fs) {
   const p = gl.createProgram()
   gl.attachShader(p, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, fs))
-  gl.bindAttribLocation(p, 0, 'aPos'); gl.bindAttribLocation(p, 1, 'aNrm'); gl.bindAttribLocation(p, 2, 'aUV'); gl.bindAttribLocation(p, 3, 'aTan'); gl.bindAttribLocation(p, 4, 'aLayer')
+  gl.bindAttribLocation(p, 0, 'aPos'); gl.bindAttribLocation(p, 1, 'aNrm'); gl.bindAttribLocation(p, 2, 'aUV'); gl.bindAttribLocation(p, 3, 'aTan'); gl.bindAttribLocation(p, 4, 'aLayer'); gl.bindAttribLocation(p, 5, 'aColor')
   gl.linkProgram(p)
   if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p))
   return p
 }
 function initGL() {
-  const VS = '#version 300 es\nin vec3 aPos;in vec3 aNrm;in vec2 aUV;in vec3 aTan;in float aLayer;uniform mat4 uView;uniform mat4 uProj;out vec3 fP;out vec3 fN;out vec3 fT;out vec2 fUV;out float fL;void main(){fP=aPos;fN=aNrm;fT=aTan;fUV=aUV;fL=aLayer;gl_Position=uProj*uView*vec4(aPos,1.);}'
+  const VS = '#version 300 es\nin vec3 aPos;in vec3 aNrm;in vec2 aUV;in vec3 aTan;in vec2 aLayer;in vec4 aColor;uniform mat4 uView;uniform mat4 uProj;out vec3 fP;out vec3 fN;out vec3 fT;out vec2 fUV;out float fL;out vec2 fUV1;out vec4 fCol;void main(){fP=aPos;fN=aNrm;fT=aTan;fUV=aUV;fL=aLayer.x;fUV1=aLayer;fCol=aColor;gl_Position=uProj*uView*vec4(aPos,1.);}'
   const FS = `#version 300 es
 precision highp float;
 in vec3 fP;in vec3 fN;in vec3 fT;in vec2 fUV;in float fL;
@@ -364,6 +375,7 @@ void main(){
   FragColor=vec4(c,1.);
 }`
   prog = link(VS, FS)
+  meshVS = VS
   const GV = `#version 300 es
 in vec3 aPos;
 uniform mat4 u_Proj;uniform mat4 u_View;
@@ -410,7 +422,7 @@ void main(){
   U = { view: u(prog, 'uView'), proj: u(prog, 'uProj'), cam: u(prog, 'uCam'), mirror: u(prog, 'uMirror'), useLayers: u(prog, 'uUseLayers'), maxLayer: u(prog, 'uMaxLayer') }
   gl.useProgram(prog)
   ;['diffuse', 'normal', 'specular'].forEach((n, k) => { for (let l = 0; l < 4; l++) gl.uniform1i(u(prog, n + l), k * 4 + l) })
-  defaults = [[178, 178, 178, 255], [128, 128, 255, 255], [0, 0, 255, 255]].map(px => {
+  defaults = [[178, 178, 178, 255], [128, 128, 255, 255], [0, 0, 255, 255], [255, 255, 255, 255]].map(px => {
     const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t)
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(px))
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
@@ -433,7 +445,8 @@ function upload(m) {
     b.nrmBuf = mkBuf(gl.ARRAY_BUFFER, b.nrm, m, !!b.sk); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0)
     mkBuf(gl.ARRAY_BUFFER, b.uv, m); gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 2, gl.FLOAT, false, 0, 0)
     b.tanBuf = mkBuf(gl.ARRAY_BUFFER, b.tan, m, !!b.sk); gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 3, gl.FLOAT, false, 0, 0)
-    mkBuf(gl.ARRAY_BUFFER, b.lay, m); gl.enableVertexAttribArray(4); gl.vertexAttribPointer(4, 1, gl.FLOAT, false, 0, 0)
+    mkBuf(gl.ARRAY_BUFFER, b.lay, m); gl.enableVertexAttribArray(4); gl.vertexAttribPointer(4, 2, gl.FLOAT, false, 0, 0)
+    mkBuf(gl.ARRAY_BUFFER, b.col, m); gl.enableVertexAttribArray(5); gl.vertexAttribPointer(5, 4, gl.FLOAT, false, 0, 0)
     b.ibo = mkBuf(gl.ELEMENT_ARRAY_BUFFER, b.idx, m)
   })
   gl.bindVertexArray(null)
@@ -489,6 +502,96 @@ async function loadTextures(m) {
       m.tex.set(key, makeTex(await decode(bytes, mime)))
     } catch (e) {}
   }))
+}
+
+function shaderProgram(r) {
+  if (!programs.has(r.fs)) {
+    const p = link(meshVS, r.fs)
+    const at = n => gl.getUniformLocation(p, n)
+    const u = {}
+    ;['uView', 'uProj', 'uCam', 'uMirror', 'uOrigin', '_Time', '_SinTime', '_CosTime'].forEach(n => { u[n] = at(n) })
+    gl.useProgram(p)
+    r.samplers.forEach((s, i) => gl.uniform1i(at(s.name), i))
+    programs.set(r.fs, { p, u, values: r.uniforms.map(x => ({ at: at(x.name), name: x.name, size: x.size, value: x.value })) })
+  }
+  return programs.get(r.fs)
+}
+
+// Shader textures are stored bottom row first, the way Unity samples them
+async function shaderTexture(m, s) {
+  if (!s.file) return defaults[s.normal ? 1 : 3]
+  const key = 's:' + s.file + ':' + s.srgb + ':' + s.nearest
+  if (!m.tex.has(key)) {
+    const bytes = await pv.read(s.file)
+    const bmp = await createImageBitmap(new Blob([bytes], { type: 'image/png' }), { premultiplyAlpha: 'none', colorSpaceConversion: 'none', imageOrientation: 'flipY' })
+    const t = gl.createTexture()
+    gl.bindTexture(gl.TEXTURE_2D, t)
+    gl.texImage2D(gl.TEXTURE_2D, 0, s.srgb ? gl.SRGB8_ALPHA8 : gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, bmp)
+    gl.generateMipmap(gl.TEXTURE_2D)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, s.nearest ? gl.NEAREST_MIPMAP_NEAREST : gl.LINEAR_MIPMAP_LINEAR)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, s.nearest ? gl.NEAREST : gl.LINEAR)
+    m.tex.set(key, t)
+  }
+  return m.tex.get(key)
+}
+
+// Object size values the Unity bounds script would feed the shader, in Unreal centimetres
+function boundsValue(m, name) {
+  const lo = m.bb0.min, hi = m.bb0.max
+  if (name === '_O_ObjectRadius') return [Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) * 50]
+  if (name === '_O_BoundsMin') return [lo[0] * 100, lo[2] * 100, lo[1] * 100, 0]
+  if (name === '_O_BoundsMax') return [hi[0] * 100, hi[2] * 100, hi[1] * 100, 0]
+  return null
+}
+
+let matsTimer = 0
+function matsStatus(text, done, detail) {
+  clearTimeout(matsTimer)
+  $('matsText').textContent = text
+  $('mats').title = detail || ''
+  $('mats').classList.toggle('done', !!done)
+  $('mats').classList.toggle('on', !!text)
+  if (done && text) matsTimer = setTimeout(() => $('mats').classList.remove('on'), 8000)
+}
+
+// Models show their plain textures first; each material replaces them as soon as its shader is ready
+async function loadShaders(ok) {
+  const wanted = []
+  ok.forEach(m => {
+    if (m.shaded) return
+    m.shaded = true
+    const byPath = new Map()
+    m.batches.forEach(b => {
+      const e = pickEntry(m, b)
+      if (!e || !e.path) return
+      if (!byPath.has(e.path)) byPath.set(e.path, { m, path: e.path, name: e.name, batches: [] })
+      byPath.get(e.path).batches.push(b)
+    })
+    wanted.push(...byPath.values())
+  })
+  if (!wanted.length) return
+  const failed = []
+  for (let i = 0; i < wanted.length; i++) {
+    const { m, path, name, batches } = wanted[i]
+    if (m.removed) return
+    matsStatus('Preparing materials ' + (i + 1) + '/' + wanted.length, false)
+    try {
+      const r = await pv.shader(path)
+      if (m.removed) return
+      if (!r.ok) throw new Error(r.reason)
+      const program = shaderProgram(r)
+      const textures = []
+      for (const s of r.samplers) textures.push(await shaderTexture(m, s))
+      if (m.removed) return
+      batches.forEach(b => { b.shader = { program, textures, blend: r.blend, twoSided: r.twoSided, timed: r.usesTime || r.usesSin || r.usesCos } })
+      kick()
+    } catch (e) {
+      failed.push(name + ': ' + String((e && e.message) || e))
+      console.warn('material shown with textures only. ' + name + ': ' + String((e && e.message) || e))
+    }
+  }
+  const n = failed.length
+  matsStatus(n ? n + (n === 1 ? ' material shown' : ' materials shown') + ' with textures only' : '', true, failed.join('\n'))
 }
 
 function fwd() { const cp = Math.cos(cam.pitch); return [Math.sin(cam.yaw) * cp, Math.sin(cam.pitch), -Math.cos(cam.yaw) * cp] }
@@ -756,7 +859,8 @@ function loop(t) {
     paintBar()
   }
   render()
-  if (moving || animating) { queued = true; requestAnimationFrame(loop) } else last = 0
+  const timed = items.some(m => m.state === 'ok' && m.batches.some(b => b.shader && b.shader.timed))
+  if (moving || animating || timed) { queued = true; requestAnimationFrame(loop) } else last = 0
 }
 
 function render() {
@@ -773,9 +877,16 @@ function render() {
   gl.useProgram(prog)
   gl.uniformMatrix4fv(U.view, false, view); gl.uniformMatrix4fv(U.proj, false, proj)
   gl.uniform3f(U.cam, p[0], p[1], p[2])
+  const see = []
   for (const m of items) {
     if (m.state !== 'ok') continue
     for (const b of m.batches) {
+      if (b.shader) {
+        if (b.shader.blend === 'opaque' || b.shader.blend === 'masked') drawShaded(m, b, view, proj)
+        else see.push([m, b])
+        continue
+      }
+      gl.useProgram(prog)
       gl.bindVertexArray(b.vao)
       const set = b.set || { d: [], n: [], s: [], useLayers: false, maxLayer: 0 }
       ;[['d', 0], ['n', 1], ['s', 2]].forEach(([k, kind]) => {
@@ -802,7 +913,45 @@ function render() {
   gl.bindVertexArray(gridVao)
   gl.drawArrays(gl.TRIANGLES, 0, 6)
   gl.bindVertexArray(null)
+  if (see.length) {
+    gl.enable(gl.BLEND)
+    for (const [m, b] of see) {
+      const k = b.shader.blend
+      if (k === 'additive') gl.blendFunc(gl.ONE, gl.ONE)
+      else if (k === 'modulate') gl.blendFunc(gl.DST_COLOR, gl.ZERO)
+      else gl.blendFunc(k === 'premultiplied' ? gl.ONE : gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA)
+      if (!b.shader.twoSided) { gl.enable(gl.CULL_FACE); gl.frontFace(b.mirror < 0 ? gl.CW : gl.CCW) }
+      drawShaded(m, b, view, proj)
+      gl.disable(gl.CULL_FACE)
+    }
+    gl.frontFace(gl.CCW)
+    gl.bindVertexArray(null)
+  }
   gl.depthMask(true); gl.disable(gl.BLEND)
+  gl.activeTexture(gl.TEXTURE0)
+}
+
+function drawShaded(m, b, view, proj) {
+  const { program, textures } = b.shader
+  const u = program.u, t = performance.now() / 1000
+  gl.useProgram(program.p)
+  gl.bindVertexArray(b.vao)
+  gl.uniformMatrix4fv(u.uView, false, view); gl.uniformMatrix4fv(u.uProj, false, proj)
+  gl.uniform3f(u.uCam, cam.pos[0], cam.pos[1], cam.pos[2])
+  gl.uniform1f(u.uMirror, b.mirror)
+  gl.uniform3f(u.uOrigin, m.xoff || 0, 0, 0)
+  gl.uniform4f(u._Time, t / 20, t, t * 2, t * 3)
+  gl.uniform4f(u._SinTime, Math.sin(t / 8), Math.sin(t / 4), Math.sin(t / 2), Math.sin(t))
+  gl.uniform4f(u._CosTime, Math.cos(t / 8), Math.cos(t / 4), Math.cos(t / 2), Math.cos(t))
+  for (const v of program.values) {
+    // the viewer's textures are Unreal's DirectX normal maps
+    const value = v.name === '_FlipNormalY' ? [1] : boundsValue(m, v.name) || v.value
+    if (v.size === 1) gl.uniform1f(v.at, value[0])
+    else gl.uniform4f(v.at, value[0], value[1], value[2], value[3])
+  }
+  textures.forEach((tex, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, tex) })
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, b.ibo)
+  gl.drawElements(gl.TRIANGLES, b.idx.length, gl.UNSIGNED_INT, 0)
 }
 
 function disposeItem(m) {
@@ -817,6 +966,7 @@ function resetScene() {
   items.forEach(disposeItem)
   items = []
   pending = 0
+  matsStatus('')
   $('side').classList.remove('on')
   $('cards').innerHTML = ''
   kick()
@@ -892,6 +1042,7 @@ async function finalize() {
   $('anim').title = canAnim ? '' : 'This model has no skeleton to animate'
   hideMsg()
   kick()
+  loadShaders(ok)
 }
 
 function addModel(p) {

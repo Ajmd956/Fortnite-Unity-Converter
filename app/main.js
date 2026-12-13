@@ -1,5 +1,6 @@
 const { app, BrowserWindow, ipcMain, dialog, shell, clipboard, nativeTheme, screen, nativeImage, session, safeStorage } = require('electron')
 const meshThumb = require('./meshthumb')
+const cg2glsl = require('./src/cg2glsl')
 const { glbToFbx, lastSlots, lastInfo, reorderSpecSlots, glbUvSpan, applyUvSpan, spanForShader } = require('./glb2fbx')
 
 function applyMeshSpan(glbFile, shaderRoot, meshCount, locked, log) {
@@ -2833,7 +2834,7 @@ async function resolveMeshMaterials(meshPath) {
   const slots = await meshMaterialList(meshPath)
   const out = []
   for (const s of slots) {
-    const entry = { slot: s.slot, name: s.path ? s.path.slice(s.path.lastIndexOf('/') + 1).split('.')[0] : '', diffuse: [null, null, null, null], normal: [null, null, null, null], specular: [null, null, null, null], useLayers: false, maxLayer: 0 }
+    const entry = { slot: s.slot, path: s.path || '', name: s.path ? s.path.slice(s.path.lastIndexOf('/') + 1).split('.')[0] : '', diffuse: [null, null, null, null], normal: [null, null, null, null], specular: [null, null, null, null], useLayers: false, maxLayer: 0 }
     if (s.path) {
       try {
         const d = await describeMaterial(s.path)
@@ -2855,6 +2856,87 @@ ipcMain.handle('pvm:materials', async (e, id) => {
   const j = m && m.jobs.get(id)
   if (!j) return []
   try { return await resolveMeshMaterials(packagePath(j.path)) } catch (err) { return [] }
+})
+
+/* ---------- model viewer materials: convert with the engine, then translate the shader for WebGL ---------- */
+const shaderJobs = new Map()
+let shaderQueue = Promise.resolve()
+
+function quietEngine(args) {
+  return new Promise(resolve => {
+    const { cmd, pre } = engineCommand()
+    const env = Object.assign({}, process.env, { PYTHONUNBUFFERED: '1', PYTHONIOENCODING: 'utf-8' })
+    let output = ''
+    let child
+    try { child = spawn(cmd, pre.concat(args), { env, windowsHide: true }) } catch (e) { return resolve(e.message) }
+    const timer = setTimeout(() => child.kill(), 180000)
+    const onData = d => { output += d.toString('utf8') }
+    child.stdout.on('data', onData)
+    child.stderr.on('data', onData)
+    child.on('error', e => { clearTimeout(timer); resolve(e.message) })
+    child.on('close', () => { clearTimeout(timer); resolve(output) })
+  })
+}
+
+function loadViewerShader(dir) {
+  let made
+  try { made = JSON.parse(fs.readFileSync(path.join(dir, 'made.json'), 'utf8')) } catch (e) { return null }
+  const folder = path.join(dir, made.name)
+  let source, manifest
+  try {
+    source = fs.readFileSync(path.join(folder, made.name + '.shader'), 'utf8')
+    manifest = JSON.parse(fs.readFileSync(path.join(folder, made.name + '.textures.json'), 'utf8'))
+  } catch (e) { return null }
+  const r = cg2glsl.convert(source)
+  if (!r.ok) return r
+  if (r.samplers.length > 16) return { ok: false, reason: 'it uses more than 16 textures' }
+  const list = manifest.textureList || []
+  r.samplers = r.samplers.map(sampler => {
+    const t = list.find(x => x.prop.replace(/_{2,}/g, '_u_') === sampler) || {}
+    const file = t.name ? ['.png', '.jpg'].map(ext => path.join(folder, 'Textures', t.name + ext)).find(f => fs.existsSync(f)) : ''
+    return { name: sampler, file: file || '', srgb: t.srgb === 1 || (t.srgb === -1 && !t.normal), normal: !!t.normal, nearest: !!t.nearest }
+  })
+  return r
+}
+
+async function viewerShader(matPath, wanted) {
+  const id = crypto.createHash('sha1').update(app.getVersion() + '\t' + matPath).digest('hex').slice(0, 12)
+  const dir = path.join(previewDir, 'shader', id)
+  if (settings.previewCache !== false) {
+    const hit = loadViewerShader(dir)
+    if (hit) return hit
+  }
+  const run = shaderQueue.then(async () => {
+    if (!wanted()) return { ok: false, reason: 'the viewer was closed' }
+    if (!(await pingBridge())) {
+      await ensureApi()
+      if (!(await pingBridge())) return { ok: false, reason: 'the API is not running' }
+    }
+    try { fs.rmSync(dir, { recursive: true, force: true }) } catch (e) {}
+    fs.mkdirSync(dir, { recursive: true })
+    const output = await quietEngine(['--bridge', settings.bridge, '--material', matPath, '--out', dir, '--cache', path.join(previewDir, 'shader', '_cache'), '--no-gui'])
+    const m = output.match(/wrote (.+?)\.shader/)
+    if (!m) return { ok: false, reason: 'it could not be converted: ' + (output.trim().split('\n').pop() || 'no output').slice(0, 300) }
+    fs.writeFileSync(path.join(dir, 'made.json'), JSON.stringify({ name: m[1] }))
+    const made = loadViewerShader(dir) || { ok: false, reason: 'the converted shader could not be read' }
+    // textures that could not be read are tried again next time instead of staying cached
+    if (output.includes('texture files not exported')) fs.rmSync(path.join(dir, 'made.json'), { force: true })
+    return made
+  })
+  shaderQueue = run.catch(() => {})
+  return run
+}
+
+ipcMain.handle('pvm:shader', async (e, matPath) => {
+  if (!multiFor(e) || typeof matPath !== 'string' || !matPath.startsWith('/')) return { ok: false, reason: 'no material' }
+  if (!shaderJobs.has(matPath)) {
+    const sender = e.sender
+    const job = viewerShader(matPath, () => !sender.isDestroyed())
+      .catch(err => ({ ok: false, reason: String((err && err.message) || err) }))
+      .finally(() => shaderJobs.delete(matPath))
+    shaderJobs.set(matPath, job)
+  }
+  return shaderJobs.get(matPath)
 })
 
 ipcMain.handle('pvm:anims', async (_e, q) => {

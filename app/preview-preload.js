@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('pv', {
   multiInit: () => ipcRenderer.invoke('pvm:init'),
   multiJob: id => ipcRenderer.invoke('pvm:job', id),
   materials: id => ipcRenderer.invoke('pvm:materials', id),
+  shader: p => ipcRenderer.invoke('pvm:shader', p),
   anims: q => ipcRenderer.invoke('pvm:anims', q),
   anim: p => ipcRenderer.invoke('pvm:anim', p),
   openProps: p => ipcRenderer.invoke('pvm:open-props', p),

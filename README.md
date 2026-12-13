@@ -77,6 +77,9 @@ instant. Set "prefetchUpdates" to false in the settings file to turn that off.
 
 - Files: browse your Fortnite files, preview textures, meshes, sounds, materials
   and more, and export them.
+- Model Viewer: draws each material with the shader the converter builds from it,
+  so tints, masks, emissive and moving textures show. A material that needs the
+  game scene or particles keeps its plain textures, and the viewer says so.
 - Convert (Shader Converter): turn one or more materials into Unity shaders,
   with their textures.
 - My Shaders: see everything you've converted.
