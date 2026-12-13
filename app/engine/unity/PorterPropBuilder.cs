@@ -87,6 +87,8 @@ public static partial class PorterPropBuilder
             return null;
         }
         var prefab = PrefabUtility.SaveAsPrefabAsset(objs[0], prefabPath);
+        // after saving, so playing the systems to measure them cannot change the prefab
+        Diagnose(objs[0]);
         UnityEngine.Object.DestroyImmediate(objs[0]);
         AssetDatabase.SaveAssets();
         var sb = new StringBuilder();
@@ -1726,6 +1728,128 @@ public static partial class PorterPropBuilder
             k.outTangent = outT;
             c.MoveKey(i, k);
         }
+    }
+
+    static readonly float[] DiagTimes = { 0.1f, 0.5f, 1f, 2f, 4f };
+
+    static void Diagnose(GameObject root)
+    {
+        foreach (var ps in root.GetComponentsInChildren<ParticleSystem>(true))
+        {
+            string n = ps.gameObject.name;
+            try
+            {
+                DescribeSystem(ps, n);
+                DescribeRenderer(ps.GetComponent<ParticleSystemRenderer>(), n);
+                MeasureSystem(ps, n);
+            }
+            catch (Exception ex) { log.Add("DIAG " + n + ": could not be inspected, " + ex.GetType().Name + ": " + ex.Message); }
+        }
+    }
+
+    static string Show(ParticleSystem.MinMaxCurve c)
+    {
+        if (c.mode == ParticleSystemCurveMode.Constant) return c.constant.ToString("0.####");
+        if (c.mode == ParticleSystemCurveMode.TwoConstants) return c.constantMin.ToString("0.####") + ".." + c.constantMax.ToString("0.####");
+        var parts = new List<string>();
+        for (int i = 0; i <= 4; i++)
+        {
+            float lo = c.Evaluate(i / 4f, 0f), hi = c.Evaluate(i / 4f, 1f);
+            parts.Add(Mathf.Abs(hi - lo) < 1e-4f ? lo.ToString("0.###") : lo.ToString("0.###") + ".." + hi.ToString("0.###"));
+        }
+        return "curve[" + string.Join(", ", parts.ToArray()) + "]";
+    }
+
+    static string Show3(ParticleSystem.MinMaxCurve x, ParticleSystem.MinMaxCurve y, ParticleSystem.MinMaxCurve z)
+    {
+        return "x=" + Show(x) + " y=" + Show(y) + " z=" + Show(z);
+    }
+
+    static void DescribeSystem(ParticleSystem ps, string n)
+    {
+        var m = ps.main;
+        log.Add("DIAG Unity " + n + ": duration " + m.duration.ToString("0.###") + ", loop " + m.loop + ", lifetime " + Show(m.startLifetime) + ", speed " + Show(m.startSpeed) + ", size " + (m.startSize3D ? Show3(m.startSizeX, m.startSizeY, m.startSizeZ) : Show(m.startSize)) + ", gravity " + Show(m.gravityModifier) + ", " + m.simulationSpace + " space, scaling " + m.scalingMode + ", max " + m.maxParticles);
+        log.Add("DIAG Unity " + n + ": start rotation " + (m.startRotation3D ? Show3(m.startRotationX, m.startRotationY, m.startRotationZ) : Show(m.startRotation)) + " (radians)");
+        var em = ps.emission;
+        var bursts = new ParticleSystem.Burst[em.burstCount];
+        em.GetBursts(bursts);
+        var list = new List<string>();
+        foreach (var b in bursts) list.Add(Show(b.count) + " at " + b.time.ToString("0.###") + " s");
+        log.Add("DIAG Unity " + n + ": emission " + (em.enabled ? "on" : "OFF") + ", rate " + Show(em.rateOverTime) + ", bursts " + (list.Count == 0 ? "none" : string.Join(", ", list.ToArray())));
+        var sh = ps.shape;
+        if (sh.enabled) log.Add("DIAG Unity " + n + ": shape " + sh.shapeType + " radius " + sh.radius.ToString("0.###") + " angle " + sh.angle.ToString("0.#") + " scale " + sh.scale.ToString("0.###") + " position " + sh.position.ToString("0.###") + " rotation " + sh.rotation.ToString("0.#"));
+        var v = ps.velocityOverLifetime;
+        if (v.enabled) log.Add("DIAG Unity " + n + ": velocity over life " + Show3(v.x, v.y, v.z) + ", speed modifier " + Show(v.speedModifier) + ", " + v.space + " space");
+        var lim = ps.limitVelocityOverLifetime;
+        if (lim.enabled) log.Add("DIAG Unity " + n + ": drag " + Show(lim.drag) + ", speed limit " + Show(lim.limit) + ", dampen " + lim.dampen.ToString("0.###"));
+        var f = ps.forceOverLifetime;
+        if (f.enabled) log.Add("DIAG Unity " + n + ": force " + Show3(f.x, f.y, f.z));
+        var s = ps.sizeOverLifetime;
+        if (s.enabled) log.Add("DIAG Unity " + n + ": size over life " + (s.separateAxes ? Show3(s.x, s.y, s.z) : Show(s.size)));
+        var r = ps.rotationOverLifetime;
+        if (r.enabled) log.Add("DIAG Unity " + n + ": rotation over life " + Show3(r.x, r.y, r.z));
+        var t = ps.textureSheetAnimation;
+        if (t.enabled) log.Add("DIAG Unity " + n + ": flipbook " + t.numTilesX + " x " + t.numTilesY);
+    }
+
+    static void DescribeRenderer(ParticleSystemRenderer pr, string n)
+    {
+        if (pr == null) return;
+        if (!pr.enabled) log.Add("DIAG Unity " + n + ": the renderer is turned OFF, nothing is drawn");
+        log.Add("DIAG Unity " + n + ": draws " + pr.renderMode + ", alignment " + pr.alignment + ", pivot " + pr.pivot.ToString("0.###") + ", flip " + pr.flip.ToString("0.###") + (pr.renderMode == ParticleSystemRenderMode.Stretch ? ", length " + pr.lengthScale.ToString("0.###") + ", speed stretch " + pr.velocityScale.ToString("0.###") : ""));
+        if (pr.renderMode == ParticleSystemRenderMode.Mesh)
+        {
+            var meshes = new Mesh[pr.meshCount];
+            int count = pr.GetMeshes(meshes);
+            if (count == 0) log.Add("DIAG Unity " + n + ": MISSING mesh, a mesh renderer with no mesh");
+            for (int i = 0; i < count; i++)
+                if (meshes[i] == null) log.Add("DIAG Unity " + n + ": MISSING mesh in slot " + i);
+                else log.Add("DIAG Unity " + n + ": mesh " + AssetDatabase.GetAssetPath(meshes[i]) + " is " + meshes[i].bounds.size.ToString("0.###") + " m before particle size, " + meshes[i].vertexCount + " vertices");
+        }
+        foreach (var mat in pr.sharedMaterials)
+        {
+            if (mat == null || mat.shader == null)
+            {
+                log.Add("DIAG Unity " + n + ": MISSING material");
+                continue;
+            }
+            var empty = new List<string>();
+            for (int i = 0; i < ShaderUtil.GetPropertyCount(mat.shader); i++)
+            {
+                if (ShaderUtil.GetPropertyType(mat.shader, i) != ShaderUtil.ShaderPropertyType.TexEnv) continue;
+                string prop = ShaderUtil.GetPropertyName(mat.shader, i);
+                if (mat.GetTexture(prop) == null) empty.Add(prop);
+            }
+            log.Add("DIAG Unity " + n + ": material " + AssetDatabase.GetAssetPath(mat) + " with shader " + mat.shader.name + (empty.Count > 0 ? ", EMPTY texture slots: " + string.Join(", ", empty.ToArray()) : ""));
+        }
+    }
+
+    static void MeasureSystem(ParticleSystem ps, string n)
+    {
+        var buffer = new ParticleSystem.Particle[Mathf.Max(1, ps.main.maxParticles)];
+        foreach (float at in DiagTimes)
+        {
+            ps.Simulate(at, false, true);
+            int count = ps.GetParticles(buffer);
+            string text = "COMPARE Unity " + n + " t=" + at.ToString("0.##") + "s: " + count + " alive";
+            if (count > 0)
+            {
+                var lo = buffer[0].position;
+                var hi = lo;
+                var size = Vector3.zero;
+                for (int i = 0; i < count; i++)
+                {
+                    lo = Vector3.Min(lo, buffer[i].position);
+                    hi = Vector3.Max(hi, buffer[i].position);
+                    size += buffer[i].GetCurrentSize3D(ps);
+                }
+                var box = hi - lo;
+                size /= count;
+                text += ", spread " + box.x.ToString("0.00") + " x " + box.y.ToString("0.00") + " x " + box.z.ToString("0.00") + " m (x, up, z), mean size " + size.x.ToString("0.###") + " x " + size.y.ToString("0.###") + " x " + size.z.ToString("0.###");
+            }
+            log.Add(text);
+        }
+        ps.Stop(false, ParticleSystemStopBehavior.StopEmittingAndClear);
     }
 
     static float StartValue(ParticleSystem.MinMaxCurve c)

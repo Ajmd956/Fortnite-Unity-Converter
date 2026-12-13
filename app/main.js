@@ -2120,7 +2120,7 @@ async function buildBlueprintPrefabs(made, outDir, rootName) {
     if (stopped) return built
     const lines = tail().split(/\r?\n/)
     for (const line of lines) {
-      if (/^Porter:|^\[extractor\]|^Shader error in |^(STREAMS|UNVERIFIED|LIGHT|DECAL|SPARK|SPIN|CHECK|NOT APPLIED|APPROX|DEFAULT|FACING|MISSING|SHAPE|STATE|UNSUPPORTED) /.test(line)) send('engine:log', line + '\n')
+      if (/^Porter:|^\[extractor\]|^Shader error in |^(DIAG|COMPARE|STREAMS|UNVERIFIED|LIGHT|DECAL|SPARK|SPIN|CHECK|NOT APPLIED|APPROX|DEFAULT|FACING|MISSING|SHAPE|STATE|UNSUPPORTED) /.test(line)) send('engine:log', line + '\n')
     }
     if (!fs.existsSync(verdictFile)) {
       const errors = lines.filter(l => /error CS\d+/.test(l)).slice(0, 8)

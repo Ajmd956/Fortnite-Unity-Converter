@@ -1,5 +1,3 @@
-## Fixed
-- Particles: Dynamic Parameter curves that had no free Custom Data slot are no longer frozen at one value, their curve is stored in the material and follows the particle's age
-- Particles: vertex animation now follows the size curve when all Custom Data slots are taken or the size changes differently on each axis
-- Particles: shaders made by an older version of the app are converted again instead of reused
-- Custom profiles: cached material data is kept per game build instead of one shared "unknown" folder
+## Added
+- Particles: the log now explains where every value comes from: game files read, script inputs, functions that could not run, Unreal settings the converter does not read, and the finished Unity particle system
+- Particles: COMPARE lines show how many particles are alive, their spread and size at set times in Unreal's replay and in Unity

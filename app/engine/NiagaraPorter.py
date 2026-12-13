@@ -131,6 +131,7 @@ class Recorder:
         self.sprite = False
         self.initial = {}       # per attribute: what each particle was born with, (components, born) per birth tick
         self.layout = None      # the emitter's data layout
+        self.snapshots = {}     # second: what was alive then, for the diagnostics
         self.window = None      # seconds of the replay that count as spawning time; what comes after is only the tail
 
     def tick(self, e, t0):
@@ -151,6 +152,9 @@ class Recorder:
                     self.initial.setdefault(name, []).append(rows[name][:, count - born:count])
             if rows["Lifetime"] is not None:
                 self.lifetimes.extend(rows["Lifetime"][0, count - born:count].tolist())
+        for at in DIAG_TIMES:
+            if abs(t0 + DT - at) < DT / 2:
+                self.snapshots[at] = snapshot(e, count)
         age, life = rows["Age"], rows["Lifetime"]
         if age is None or life is None or not count:
             return
@@ -184,6 +188,26 @@ class Recorder:
         self.ages.append(norm[ok])
         self.colors.append(None if rows["Color"] is None else rows["Color"][:, ok])
         self.sizes.append(None if size is None else size[:, ok])
+
+
+DIAG_TIMES = (0.1, 0.5, 1.0, 2.0, 4.0)
+
+
+def snapshot(e, count):
+    """Live particles at one moment: how many, the box they fill (cm) and their mean size."""
+    out = {"count": count, "box": None, "size": None}
+    if not count:
+        return out
+    pos = e.attribute("Position")
+    if pos is not None and pos.shape[0] >= 3:
+        p = np.array(pos[:3, :count], np.float64)
+        out["box"] = [float(v) for v in (p.max(axis=1) - p.min(axis=1))]
+    size = e.attribute("SpriteSize")
+    if size is None:
+        size = e.attribute("Scale")
+    if size is not None:
+        out["size"] = [float(v) for v in np.array(size[:, :count], np.float64).mean(axis=1)]
+    return out
 
 
 def play(exports, user, seconds, seed=1):
@@ -552,6 +576,7 @@ def replay(exports, name, source, seconds):
         for n in woke:
             recorders[n] = grec[n]
             gated[n] = params
+    system.diag_recorders = recorders
     approximate = set(system.approximate)
     emitters = []
     for e in system.emitters:

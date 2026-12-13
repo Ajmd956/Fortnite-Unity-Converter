@@ -19,8 +19,151 @@ HANDLED_MODULES = {"InitializeParticle", "ShapeLocation", "AddVelocity", "Drag",
                    "InitialMeshOrientation", "SubUVAnimation"}
 
 
+class Read(dict):
+    """A settings dictionary that remembers which of its keys the converter looked at."""
+
+    def __init__(self, data):
+        dict.__init__(self, data)
+        self.seen = set()
+
+    def get(self, key, default=None):
+        self.seen.add(key)
+        return dict.get(self, key, default)
+
+    def __getitem__(self, key):
+        self.seen.add(key)
+        return dict.__getitem__(self, key)
+
+    def __contains__(self, key):
+        self.seen.add(key)
+        return dict.__contains__(self, key)
+
+    def unread(self):
+        return [k for k in self.keys() if k not in self.seen]
+
+
+UNREAD = []
+
+
+def brief(value, limit=90):
+    def trim(v):
+        if isinstance(v, float):
+            return round(v, 4)
+        if isinstance(v, dict):
+            return {k: trim(x) for k, x in v.items()}
+        if isinstance(v, (list, tuple)):
+            if len(v) > 6:
+                return [trim(v[0]), trim(v[len(v) // 2]), trim(v[-1]), "%d values" % len(v)]
+            return [trim(x) for x in v]
+        return v
+    text = json.dumps(trim(value), separators=(",", ":"), default=str)
+    return text if len(text) <= limit else text[:limit] + "..."
+
+
+def diag(text):
+    print("DIAG " + text)
+
+
+def diag_list(title, items, width=150):
+    line = ""
+    for item in items:
+        if line and len(line) + len(item) > width:
+            diag(title + ": " + line)
+            line = ""
+        line += ("; " if line else "") + item
+    if line:
+        diag(title + ": " + line)
+
+
+def parameter_values(store, limit=120):
+    """The numbers a compiled script runs with, as name=value: the module inputs typed into the emitter in Unreal."""
+    import struct
+    from niagara_core import niagara
+    out = []
+    for pname, (offset, tname) in sorted(store.offsets.items()):
+        nf, ni = niagara.TYPES.get(tname, (0, 0))
+        count = nf or ni
+        if not count or count > 4 or offset + 4 * count > len(store.data) or pname.startswith("Engine."):
+            continue
+        values = struct.unpack_from("<%d%s" % (count, "f" if nf else "i"), store.data, offset)
+        shown = [("%.4g" % v) if nf else str(v) for v in values]
+        out.append(pname.replace("Constants.", "") + "=" + (shown[0] if count == 1 else "(" + ",".join(shown) + ")"))
+    if len(out) > limit:
+        out = out[:limit] + ["%d more not listed" % (len(out) - limit)]
+    return out
+
+
+def diagnose(path, loader, system, summaries, skipped, emitters, seconds):
+    """Everything behind the particle values, for the log. Reports only, changes nothing."""
+    diag("==== particle diagnostics ====")
+    diag("asset: " + path)
+    diag("played %s s in the converter; emitters in the asset: %d" % (seconds, len(system.handles)))
+    for h in system.handles:
+        mode = "stateless" if "Stateless" in str(h.get("EmitterMode")) else "scripted"
+        diag("emitter %s: %s%s" % (h.get("Name"), mode, "" if h.get("bIsEnabled", True) else ", disabled in the asset (left out)"))
+    diag_list("game parameter used by the play", ["%s=%s" % (n, brief(v, 60)) for n, t, v in system.users()] or ["none"])
+    diag_list("game functions that could not run and answered ZERO", sorted(system.unanswered) or ["none"])
+    if system.meshless:
+        diag("a script samples a static mesh the effect is placed on: none is available, so those particles start at the origin")
+    diag_list("bones or sockets the scripts read that are missing", system.unresolved() or ["none"])
+    for s in skipped:
+        diag("could not run emitter " + s["emitter"] + ": " + str(s["why"]))
+    for name, where in sorted(loader.fetched.items()):
+        diag("file read: " + name + " <- " + where)
+    for name in sorted(k for k, v in loader.cache.items() if v is None):
+        diag("file NOT readable: " + name)
+
+    by_name = {e.name: e for e in system.emitters}
+    for em in summaries:
+        n = em["name"]
+        diag("---- " + n + " ----")
+        diag("%s: spawned %d, most alive %d, lifetime %s to %s s, rate %s/s, loop %s s, bursts %s%s" % (
+            n, em["totalBorn"], em["maxAlive"], em["lifetimeMin"], em["lifetimeMax"], em["rate"], em["loopPeriod"], brief(em["bursts"]),
+            ", world space" if not em["local"] else ", local space"))
+        diag(n + ": start size (" + em["sizeUnit"] + ") " + brief(em["startSize"]))
+        for attr, rng in sorted((em.get("initial") or {}).items()):
+            diag(n + ": born with " + attr + " " + brief(rng, 120))
+        for label, key in (("size over age", "sizeCurve"), ("colour over age", "colorCurve"), ("motion fit", "motion")):
+            if em.get(key):
+                diag(n + ": " + label + " " + brief(em[key], 220))
+        e = by_name.get(n)
+        layout = getattr(e, "layout", None)
+        if layout is not None:
+            diag_list(n + ": particle attributes in the asset", sorted(getattr(layout, "vars", {})))
+        for part, label in (("spawn", "spawn script input"), ("update", "update script input")):
+            store = getattr(getattr(e, part, None), "store", None)
+            if store is not None:
+                diag_list(n + ": " + label, parameter_values(store))
+        rec = getattr(system, "diag_recorders", {}).get(n)
+        for at, snap in sorted((rec.snapshots if rec is not None else {}).items()):
+            sprite = em["sizeUnit"] == "cm"
+            box = "" if snap["box"] is None else ", spread %.2f x %.2f x %.2f m (x, up, y)" % (snap["box"][0] / 100, snap["box"][2] / 100, snap["box"][1] / 100)
+            size = "" if snap["size"] is None else ", mean size " + " x ".join("%.3g" % (v / 100 if sprite else v) for v in snap["size"]) + (" m" if sprite else " (mesh scale)")
+            diag("COMPARE Unreal %s t=%ss: %d alive%s%s" % (n, at, snap["count"], box, size))
+
+    for handle, version in getattr(system, "placeholders", []):
+        try:
+            from niagara_core import niagara
+            script = system.export(version["UpdateScriptProps"]["Script"])
+            usage = str(script["props"].get("Usage")).split("::")[-1]
+            cooked = system.cooked.get((handle["Id"], usage, script["props"].get("UsageId") or niagara.NO_ID)) or {}
+            store = niagara.Store(cooked.get("CookedExecutionParameterStore") or {})
+            diag_list(handle["Name"] + ": GPU emitter, values still stored", parameter_values(store) or ["none"])
+        except Exception as ex:
+            diag(handle["Name"] + ": stored GPU values could not be read (" + type(ex).__name__ + ": " + str(ex) + ")")
+
+    for line in UNREAD:
+        diag(line)
+    for em in emitters:
+        for key, value in sorted(em.get("modules", {}).items()):
+            diag(em["name"] + ": sent to Unity " + key + " = " + brief(value, 200))
+        for r in em.get("renderers", []):
+            diag(em["name"] + ": sent to Unity renderer " + brief({k: v for k, v in r.items() if k != "streams"}, 400))
+
+
 def renderer_spec(folder, emname, rtype_name, rp):
     import NiagaraPorter
+    rp = Read(rp)
     rs = {"type": rtype_name.replace("Niagara", "").replace("RendererProperties", "")}
     rs["colorAttr"], rs["dpAttrs"] = NiagaraPorter.renderer_bindings(rp)
     rs["sortMode"] = str(rp.get("SortMode", "")).split("::")[-1]
@@ -81,6 +224,10 @@ def renderer_spec(folder, emname, rtype_name, rp):
         })
     else:
         note("UNSUPPORTED", emname + ": renderer " + rs["type"] + " (a Unity Particle System has no equivalent)")
+    skipped = [k + "=" + brief(dict.__getitem__(rp, k), 60) for k in rp.unread() if not k.endswith("Binding")]
+    line = emname + ": " + rs["type"] + " renderer settings in Unreal that the converter does not read: " + ", ".join(skipped)
+    if skipped and line not in UNREAD:
+        UNREAD.append(line)
     return rs
 
 
@@ -510,6 +657,7 @@ def gpu_placeholder_spec(loader, system, handle, version):
 def run_system(source, path, out, name, scripts=None, seconds=6.0):
     """A Niagara system as a prefab spec: stateless emitters from their module settings, the rest from a replay."""
     import NiagaraPorter
+    UNREAD.clear()
     pkg = package_of(path)
     sysname = pkg.rpartition("/")[2]
     PATHS.setdefault(sysname, path if "." in path.rpartition("/")[2] else path + "." + sysname)
@@ -568,4 +716,8 @@ def run_system(source, path, out, name, scripts=None, seconds=6.0):
             "system": {"name": sysname, "emitters": emitters}, "inferred": False, "playOnAwake": True}
     root = {"name": bp_name, "parent": -1, "kind": "empty", "loc": [0, 0, 0], "rot": [0, 0, 0], "scale": [1, 1, 1]}
     spec = {"blueprint": bp_name, "nodes": [root, node], "report": sorted(set(report))}
+    try:
+        diagnose(path, loader, system, summaries, skipped, emitters, seconds)
+    except Exception as ex:
+        print("DIAG diagnostics stopped early (" + type(ex).__name__ + ": " + str(ex) + "); the conversion itself is not affected")
     finish(spec, out, bp_name, scripts, SHIP)
