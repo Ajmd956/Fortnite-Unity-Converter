@@ -613,6 +613,7 @@ class Translator:
         for _kind in ("scalars", "vectors", "textures"):
             self.entry[_kind] = CI(self.entry.get(_kind) or {})
         self.used_values = set()
+        self.switch_seen = {}          # static switch name: (graph default, value this material uses)
         self.warnings = []
         self.textures = {}
         self.customs = []
@@ -936,7 +937,10 @@ class Translator:
         return None
 
     def switch_flag(self, name, default):
-        return bool(self.entry.get("switches", {}).get(name, default))
+        value = bool(self.entry.get("switches", {}).get(name, default))
+        if name is not None:
+            self.switch_seen[str(name)] = (bool(default), value)
+        return value
 
     def static_bool(self, g, ref, scope):
         if not linked(ref):
@@ -3890,7 +3894,10 @@ def convert(src, material=None, graph=None, entry_file=None, name=None, out=".",
         unused = sorted(k for k in tr.entry.get("scalars", {}) if ("scalar", str(k).lower()) not in tr.used_values) + \
             sorted(k for k in tr.entry.get("vectors", {}) if ("vector", str(k).lower()) not in tr.used_values)
         if unused:
-            tr.notes.append("%d instance value(s) matched no parameter in the converted graph and were not used: %s" % (len(unused), ", ".join(unused[:25]) + (" ..." if len(unused) > 25 else "")))
+            changed = sorted(k + "=" + ("on" if v else "off") for k, (d, v) in tr.switch_seen.items() if v != d)
+            why = (" (static switches this instance changed from the graph's default: " + ", ".join(changed) + "; a value that only a switched-off branch reads is unused in Unreal too)") if changed else \
+                  " (the instance changes no static switch the graph reads, so the parameter name probably differs or its branch is never reached)"
+            tr.notes.append("%d instance value(s) matched no parameter in the converted graph and were not used: %s%s" % (len(unused), ", ".join(unused[:25]) + (" ..." if len(unused) > 25 else ""), why))
         seen_tex = {str(r["param"]).lower() for r in tr.tex_trace if r.get("param")}
         lost_tex = sorted(k for k in tr.entry.get("textures", {}) if str(k).lower() not in seen_tex)
         if lost_tex:
