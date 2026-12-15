@@ -3218,7 +3218,7 @@ def build(src, entry, name, graph_path, blend=None, two_sided=None):
         o.append("            float4 vtan = v.tangent;")
         o.append("            float4 vcol = v.color;")
         o.append("            float2 uv0 = v.texcoord.xy;")
-        o.append("            float2 uv1 = v.texcoord1.xy;")
+        o.append("            float2 uv1 = %s;" % ("lerp(v.texcoord1.xy, v.texcoord.zw, _PorterParticleStreams)" if "pstreams" in tr.uses else "v.texcoord1.xy"))
         o.append("            float3 wpoLen = float3(length(unity_ObjectToWorld._m00_m10_m20), length(unity_ObjectToWorld._m01_m11_m21), length(unity_ObjectToWorld._m02_m12_m22));")
         o.append("            float3x3 wpoRot = mul((float3x3)unity_ObjectToWorld, float3x3(1.0 / max(wpoLen.x, 1e-6), 0.0, 0.0, 0.0, 1.0 / max(wpoLen.y, 1e-6), 0.0, 0.0, 0.0, 1.0 / max(wpoLen.z, 1e-6)));")
         o.append("            float3x3 wpoMat = lerp((float3x3)unity_ObjectToWorld, wpoRot, _PorterWpoScale);")

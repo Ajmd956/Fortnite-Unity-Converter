@@ -1,9 +1,7 @@
-## Added
-- Model Viewer: models now draw with their real materials. Each material is converted to its shader, the same way the Shader Converter does it, so tints, masks, emissive, fresnel and moving textures show up
-
-## Changed
-- Model Viewer: a model opens with its plain textures first, then each material replaces them when it is ready. The first time takes a few seconds per material, after that it is saved
+## Fixed
+- Meshes now keep their vertex colours. They were lost on every export, so shaders that use vertex colour as a mask (wing flapping, vertex movement, fades) treated every vertex as white
+- Vertex animation on particle meshes now reads the mesh's second UV set instead of the particle colour, so masks based on it (like the butterfly wing flap falloff) match Unreal
 
 ## Known limits
-- Materials that need the game scene or particles (depth fade, screen effects, particle colours) keep the plain textures. The viewer says which ones
-- Vertex movement is not shown yet
+- Shaders and prefabs converted before this update keep the old result. Convert them again to pick up the fix
+- Meshes exported by the fallback path (used only when the full export fails) still carry no vertex colours

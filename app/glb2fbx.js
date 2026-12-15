@@ -103,7 +103,7 @@ function collect(json, bin) {
   let hasNormals = true
   let hasUv = true
   let hasUv2 = true
-  let hasCol = true
+  let hasCol = false
   const visit = (ni, parent, depth) => {
     if (depth > 64) return
     const node = nodes[ni]
@@ -145,13 +145,16 @@ function collect(json, bin) {
         } else {
           hasUv2 = false
         }
-        if (prim.attributes.COLOR_0 !== undefined) {
-          const cacc = json.accessors[prim.attributes.COLOR_0]
+        const colorIndex = prim.attributes.COLOR_0 !== undefined ? prim.attributes.COLOR_0 : prim.attributes._UE_COLOR_0
+        if (colorIndex !== undefined) {
+          const cacc = json.accessors[colorIndex]
           const cn = COMPONENTS[cacc.type]
-          const c = readAccessor(json, bin, prim.attributes.COLOR_0)
-          for (let i = 0; i < count; i++) col.push(c[i * cn], c[i * cn + 1], c[i * cn + 2], cn > 3 ? c[i * cn + 3] : 1)
+          const c = readAccessor(json, bin, colorIndex)
+          const raw = (cacc.componentType === 5121 || cacc.componentType === 5123) && !cacc.normalized ? (cacc.componentType === 5121 ? 255 : 65535) : 1
+          for (let i = 0; i < count; i++) col.push(c[i * cn] / raw, c[i * cn + 1] / raw, c[i * cn + 2] / raw, cn > 3 ? c[i * cn + 3] / raw : 1)
+          hasCol = true
         } else {
-          hasCol = false
+          for (let i = 0; i < count; i++) col.push(1, 1, 1, 1)
         }
         const before = idx.length
         if (prim.indices !== undefined) {
