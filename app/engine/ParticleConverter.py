@@ -234,11 +234,16 @@ def renderer_spec(folder, emname, rtype_name, rp):
 def emitter_spec(folder, sysdata, handle):
     em_ref = handle.get("StatelessEmitter")
     emname = short(em_ref)
-    em = [o for o in sysdata if o["Type"] == "NiagaraStatelessEmitter" and o["Name"] == emname][0]
-    ep = em["Properties"]
+    emitters = [o for o in sysdata if o["Type"] == "NiagaraStatelessEmitter" and o["Name"] == emname]
+    em = max(emitters, key=lambda o: len(o.get("Properties") or {}))
+    ep = em.get("Properties") or {}
+    ref_path = em_ref.get("ObjectPath")
 
     def outer_ok(o):
-        return o.get("Outer", {}).get("ObjectName", "").endswith(":" + emname + "'")
+        outer = o.get("Outer") or {}
+        if not outer.get("ObjectName", "").endswith(":" + emname + "'"):
+            return False
+        return not ref_path or not outer.get("ObjectPath") or outer["ObjectPath"] == ref_path
 
     mods = {}
     for o in sysdata:
