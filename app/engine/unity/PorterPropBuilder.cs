@@ -357,8 +357,12 @@ public static partial class PorterPropBuilder
         log.Add("UNVERIFIED " + baseName + ": Unity draws one renderer per Particle System, so its " + picks.Count + " renderers became " + picks.Count + " separate objects with identical settings and the same random seed; per-particle random values stay in step only as far as Unity's seeded randomness does");
     }
 
+    // Fraction of a very long particle life that Unreal's real curves run over; the last value is held after it (particles that never die in Unreal)
+    static float holdFrac = 1f;
+
     static void BuildEmitterOne(GameObject parent, Dictionary<string, object> e, bool awake, int sharedSeed)
     {
+        holdFrac = e.ContainsKey("holdFrac") && e["holdFrac"] != null ? Mathf.Clamp((float)N(e["holdFrac"], 1), 1e-6f, 1f) : 1f;
         string name = S(e["name"]);
         var mod = D(e["modules"]);
         var rends = L(e["renderers"]);
@@ -1474,8 +1478,9 @@ public static partial class PorterPropBuilder
         {
             float v = (float)N(values[i], 0);
             sum += v;
-            c.AddKey(new Keyframe(n > 1 ? i / (float)(n - 1) : 0f, v));
+            c.AddKey(new Keyframe((n > 1 ? i / (float)(n - 1) : 0f) * holdFrac, v));
         }
+        if (n > 0 && holdFrac < 0.999f) c.AddKey(new Keyframe(1f, (float)N(values[n - 1], 0)));
         LinearTangents(c);
         mid = n > 0 ? sum / n : 0f;
         return c;
@@ -2100,9 +2105,10 @@ public static partial class PorterPropBuilder
         int n = values.Count;
         for (int i = 0; i < n; i++)
         {
-            float t = n > 1 ? i / (float)(n - 1) : 0f;
+            float t = (n > 1 ? i / (float)(n - 1) : 0f) * holdFrac;
             c.AddKey(t, (float)N(D(values[i])[comp], 1));
         }
+        if (n > 0 && holdFrac < 0.999f) c.AddKey(1f, (float)N(D(values[n - 1])[comp], 1));
         for (int i = 0; i < c.length; i++) c.SmoothTangents(i, 0f);
         return c;
     }
@@ -2113,9 +2119,10 @@ public static partial class PorterPropBuilder
         int n = values.Count;
         for (int i = 0; i < n; i++)
         {
-            float t = n > 1 ? i / (float)(n - 1) : 0f;
+            float t = (n > 1 ? i / (float)(n - 1) : 0f) * holdFrac;
             c.AddKey(t, Mathf.Abs((float)N(D(values[i])[comp], 1)));
         }
+        if (n > 0 && holdFrac < 0.999f) c.AddKey(1f, Mathf.Abs((float)N(D(values[n - 1])[comp], 1)));
         for (int i = 0; i < c.length; i++) c.SmoothTangents(i, 0f);
         return c;
     }
@@ -2186,14 +2193,20 @@ public static partial class PorterPropBuilder
             maxScale = Mathf.Max(maxScale, (float)N(c["R"], 1), (float)N(c["G"], 1), (float)N(c["B"], 1));
         }
         float norm = maxScale > 1f ? maxScale : 1f;
-        var picked = GradientKeyIndices(values, 8);
-        int m = Mathf.Max(picked.Count, 2);
+        bool held = holdFrac < 0.999f && n > 1;
+        var picked = GradientKeyIndices(values, held ? 7 : 8);
+        int m = Mathf.Max(picked.Count, 2) + (held ? 1 : 0);
         var ck = new GradientColorKey[m];
         var ak = new GradientAlphaKey[m];
         for (int i = 0; i < m; i++)
         {
             int idx = n > 1 ? picked[Mathf.Min(i, picked.Count - 1)] : 0;
             float t = n > 1 ? idx / (float)(n - 1) : (float)i / (m - 1);
+            if (held)
+            {
+                if (i == m - 1) { idx = n - 1; t = 1f; }
+                else t *= holdFrac;
+            }
             var c = D(values[Mathf.Min(idx, n - 1)]);
             var col = new Color((float)N(c["R"], 1) / norm, (float)N(c["G"], 1) / norm, (float)N(c["B"], 1) / norm);
             ck[i] = new GradientColorKey(col.gamma, t);

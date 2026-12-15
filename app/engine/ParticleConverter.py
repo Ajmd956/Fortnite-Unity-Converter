@@ -637,9 +637,15 @@ def scripted_emitter_spec(loader, system, em, seconds):
     life_min, life_max = em["lifetimeMin"], em["lifetimeMax"]
     if em["persistent"] or life_max <= 0:
         real_life = em["lifetimeMax"]
-        life_min = life_max = float(seconds)
-        note("APPROX", name + ": particles stay alive in the replay, lifetime set to the " + str(seconds) + " seconds played")
-        hold_frac = real_life / float(seconds) if 0 < real_life < seconds else None
+        if 0 < real_life < PERSIST_LIFE:
+            # In Unreal these particles never die: the curves run over their lifetime, then hold. Unity needs a finite life, so it is made very long
+            life_min = life_max = PERSIST_LIFE
+            hold_frac = real_life / PERSIST_LIFE
+            note("INFERRED", name + ": its particles never die in Unreal, so they live " + str(int(PERSIST_LIFE)) + " s in Unity; the curves run over Unreal's " + str(round(real_life, 3)) + " s and then hold")
+        else:
+            life_min = life_max = float(seconds)
+            hold_frac = None
+            note("APPROX", name + ": particles stay alive in the replay, lifetime set to the " + str(seconds) + " seconds played")
     else:
         hold_frac = None
     init = em.get("initial") or {}
@@ -711,11 +717,9 @@ def scripted_emitter_spec(loader, system, em, seconds):
         if gap > 0.05:
             start_delay = round(gap, 3)
             note("INFERRED", name + ": first particle appears at " + str(round(first, 3)) + " s in Unreal, a start delay of " + str(start_delay) + " s is added so Unity's rate spawning lines up")
-    if hold_frac:
-        hold_emitter(mods, renderers, hold_frac)
-        note("INFERRED", name + ": its curves run over Unreal's " + str(round(em["lifetimeMax"], 3)) + " s lifetime and then hold, so they are stretched to the " + str(seconds) + " seconds the particle stays alive in Unity")
     return {
         "name": name,
+        **({"holdFrac": hold_frac} if hold_frac else {}),
         "local": bool(em["local"]),
         "maxAlive": int(em["maxAlive"]),
         "loop": {"duration": {"min": duration, "max": duration}, "delay": ({"min": start_delay, "max": start_delay} if start_delay else None),
@@ -728,6 +732,7 @@ def scripted_emitter_spec(loader, system, em, seconds):
     }
 
 
+PERSIST_LIFE = 3600.0
 PLACEHOLDER_LIFETIME = 2.0
 PLACEHOLDER_SPRITE_CM = 50.0
 PLACEHOLDER_DEFAULT_COUNT = 32
