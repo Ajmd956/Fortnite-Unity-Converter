@@ -888,7 +888,7 @@ def gpu_placeholder_spec(loader, system, handle, version):
             ("spread over its fixed bounds " + str([round(x) for x in box[0]]) + " to " + str([round(x) for x in box[1]]) + " cm") if box is not None else "no usable bounds, spawns at its origin",
             "local space" if bool(version.get("bLocalSpace", False)) else "world space"]
     note("INFERRED", name + ": GPU emitter placeholder, its simulation lives only in the GPU shader so its real spawn, motion, size and colour could not be read. Built from what the asset stores (" + "; ".join(kept) +
-         "). Guessed: lifetime " + str(life) + " s, " + ("sprite size " + str(int(PLACEHOLDER_SPRITE_CM)) + " cm" if sprite else "mesh scale 1") + (", upward spread velocity so the velocity-aligned sprite has a direction" if "velocity" in mods else "") + ", spawn rate " + str(round(count / life, 1)) + " per second" + (" (allocation mode " + mode + ")" if mode else ""))
+         "). Guessed: lifetime " + str(life) + " s, " + ("sprite size " + str(int(PLACEHOLDER_SPRITE_CM)) + " cm" if sprite else "mesh scale 1") + (", upward spread velocity so the velocity-aligned sprite has a direction" if "velocity" in mods else "") + ", spawn rate " + str(round(count / life, 1)) + " per second" + (" (allocation mode " + mode + ")" if mode else "") + ". The object is left switched off in the prefab so a wrong-looking stand-in is not shown by default")
     return {
         "name": name,
         "local": bool(version.get("bLocalSpace", False)),

@@ -473,6 +473,12 @@ public static partial class PorterPropBuilder
             col.color = new ParticleSystem.MinMaxGradient(g);
             if (maxScale > 1.001f) log.Add("APPROX " + name + ": colour scale up to " + maxScale.ToString("0.###") + " normalised to 1 (particle vertex colours are LDR)");
         }
+        if (e.ContainsKey("placeholder") && B(e["placeholder"], false))
+        {
+            // A GPU emitter's real simulation is not stored in the cook, so its stand-in is kept in the prefab but switched off.
+            go.SetActive(false);
+            log.Add("APPROX " + name + ": GPU emitter kept in the prefab as a disabled object; its simulation is only in the GPU shader, so tick the object on to see the stand-in built from its stored curves");
+        }
     }
 
     static int ParticleCap(Dictionary<string, object> e)
