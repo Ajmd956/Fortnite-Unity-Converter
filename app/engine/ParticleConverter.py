@@ -161,6 +161,21 @@ def diagnose(path, loader, system, summaries, skipped, emitters, seconds):
             diag(em["name"] + ": sent to Unity renderer " + brief({k: v for k, v in r.items() if k != "streams"}, 400))
 
 
+HONOR_RENDERER_VISIBILITY = True    # False draws renderers that Unreal only shows to tagged views
+
+
+def renderer_hidden(rp):
+    """Why Unreal does not draw this renderer in an ordinary game view at the quality replayed, or None."""
+    from niagara_core.niagara import QUALITY
+    tag = rp.get("RendererVisibility")
+    if HONOR_RENDERER_VISIBILITY and isinstance(tag, (int, float)) and int(tag) != 0:
+        return "its visibility tag is " + str(int(tag)) + " and Unreal shows it only to views with that tag (set HONOR_RENDERER_VISIBILITY to False in ParticleConverter.py to draw it anyway)"
+    mask = (rp.get("Platforms") or {}).get("QualityLevelMask") if isinstance(rp.get("Platforms"), dict) else None
+    if isinstance(mask, (int, float)) and not (int(mask) >> QUALITY) & 1:
+        return "it is switched off at the quality level replayed (" + str(QUALITY) + ")"
+    return None
+
+
 def renderer_spec(folder, emname, rtype_name, rp):
     import NiagaraPorter
     rp = Read(rp)
@@ -180,8 +195,9 @@ def renderer_spec(folder, emname, rtype_name, rp):
     for kind in ("VectorParameters", "Vector4Parameters", "TextureParameters"):
         if params.get(kind):
             note("UNSUPPORTED", emname + ": renderer material " + kind + " " + brief(params[kind], 120) + " (only scalar overrides are carried)")
-    if rp.get("RendererVisibility"):
-        note("UNSUPPORTED", emname + ": renderer visibility tag " + str(rp.get("RendererVisibility")) + " (Unreal shows this renderer only to views with that tag; it is drawn in Unity)")
+    rs["hidden"] = renderer_hidden(rp)
+    if rs["hidden"]:
+        note("APPLIED", emname + ": " + rs["type"] + " renderer left out, " + rs["hidden"])
     if rp.get("bEnableDistanceCulling"):
         note("UNSUPPORTED", emname + ": renderer camera distance culling (a Unity Particle System has no per-renderer distance cull)")
     if rs["type"] == "Sprite":
@@ -382,7 +398,9 @@ def emitter_spec(folder, sysdata, handle):
         described = [k + " (settings: " + ", ".join(sorted(mods[k].keys())) + ")" if mods[k] else k for k in spec["unhandledModules"]]
         note("UNSUPPORTED", handle["Name"] + ": Niagara modules not converted: " + ", ".join(described))
     for r in rends:
-        spec["renderers"].append(renderer_spec(folder, handle["Name"], r["Type"], r.get("Properties", {})))
+        rs_spec = renderer_spec(folder, handle["Name"], r["Type"], r.get("Properties", {}))
+        if not rs_spec.get("hidden"):
+            spec["renderers"].append(rs_spec)
     return spec
 
 
@@ -672,6 +690,8 @@ def scripted_emitter_spec(loader, system, em, seconds):
     for src_index, (rtype, props) in enumerate(NiagaraPorter.renderer_exports(system, emitter) if emitter is not None else []):
         if props.get("bIsEnabled", True):
             rs = renderer_spec(loader, name, rtype, props)
+            if rs.get("hidden"):
+                continue
             rs["srcIndex"] = src_index
             if rs["type"] in ("Mesh", "Sprite", "Decal"):
                 rs["streams"] = stream_spec(name, em, rs)
@@ -830,6 +850,8 @@ def gpu_placeholder_spec(loader, system, handle, version):
             rs = renderer_spec(loader, name, rtype, props)
         except Exception as ex:
             note("MISSING", name + ": a " + rtype + " of this GPU emitter could not be read (" + type(ex).__name__ + ": " + str(ex) + ")")
+            continue
+        if rs.get("hidden"):
             continue
         if rs["type"] not in ("Sprite", "Mesh", "Decal"):
             note("UNSUPPORTED", name + ": " + rs["type"] + " renderer of a GPU emitter is not drawn in its placeholder")
