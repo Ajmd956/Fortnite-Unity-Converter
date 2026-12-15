@@ -164,11 +164,33 @@ def diagnose(path, loader, system, summaries, skipped, emitters, seconds):
 HONOR_RENDERER_VISIBILITY = True    # False draws renderers that Unreal only shows to tagged views
 
 
-def renderer_hidden(rp):
+def tagged_variants_drawn(items):
+    """Indices of tagged renderers that are drawn anyway: when every enabled renderer of one kind carries a visibility tag
+    they are alternative views of the same thing (one per camera), and hiding all of them leaves nothing, so the lowest tag is drawn."""
+    groups = {}
+    for i, (rtype, rp) in enumerate(items):
+        if not rp.get("bIsEnabled", True):
+            continue
+        tag = rp.get("RendererVisibility")
+        tag = int(tag) if isinstance(tag, (int, float)) and not isinstance(tag, bool) else 0
+        g = groups.setdefault(str(rtype), {"untagged": 0, "tagged": []})
+        if tag == 0:
+            g["untagged"] += 1
+        else:
+            g["tagged"].append((tag, i))
+    shown = set()
+    if HONOR_RENDERER_VISIBILITY:
+        for g in groups.values():
+            if g["untagged"] == 0 and g["tagged"]:
+                shown.add(min(g["tagged"])[1])
+    return shown
+
+
+def renderer_hidden(rp, show_tagged=False):
     """Why Unreal does not draw this renderer in an ordinary game view at the quality replayed, or None."""
     from niagara_core.niagara import QUALITY
     tag = rp.get("RendererVisibility")
-    if HONOR_RENDERER_VISIBILITY and isinstance(tag, (int, float)) and int(tag) != 0:
+    if HONOR_RENDERER_VISIBILITY and not show_tagged and isinstance(tag, (int, float)) and int(tag) != 0:
         return "its visibility tag is " + str(int(tag)) + " and Unreal shows it only to views with that tag (set HONOR_RENDERER_VISIBILITY to False in ParticleConverter.py to draw it anyway)"
     mask = (rp.get("Platforms") or {}).get("QualityLevelMask") if isinstance(rp.get("Platforms"), dict) else None
     if isinstance(mask, (int, float)) and not (int(mask) >> QUALITY) & 1:
@@ -176,7 +198,7 @@ def renderer_hidden(rp):
     return None
 
 
-def renderer_spec(folder, emname, rtype_name, rp):
+def renderer_spec(folder, emname, rtype_name, rp, show_tagged=False):
     import NiagaraPorter
     rp = Read(rp)
     rs = {"type": rtype_name.replace("Niagara", "").replace("RendererProperties", "")}
@@ -195,7 +217,9 @@ def renderer_spec(folder, emname, rtype_name, rp):
     for kind in ("VectorParameters", "Vector4Parameters", "TextureParameters"):
         if params.get(kind):
             note("UNSUPPORTED", emname + ": renderer material " + kind + " " + brief(params[kind], 120) + " (only scalar overrides are carried)")
-    rs["hidden"] = renderer_hidden(rp)
+    rs["hidden"] = renderer_hidden(rp, show_tagged)
+    if show_tagged and not rs["hidden"]:
+        note("INFERRED", emname + ": " + rs["type"] + " renderer has visibility tag " + str(int(rp.get("RendererVisibility") or 0)) + ", and so does every other renderer of its kind in this emitter, so they are views for different cameras; this lowest tag is drawn and the others are left out")
     if rs["hidden"]:
         note("APPLIED", emname + ": " + rs["type"] + " renderer left out, " + rs["hidden"])
     if rp.get("bEnableDistanceCulling"):
@@ -397,8 +421,9 @@ def emitter_spec(folder, sysdata, handle):
         spec["unhandledRaw"] = {k: mods[k] for k in spec["unhandledModules"]}
         described = [k + " (settings: " + ", ".join(sorted(mods[k].keys())) + ")" if mods[k] else k for k in spec["unhandledModules"]]
         note("UNSUPPORTED", handle["Name"] + ": Niagara modules not converted: " + ", ".join(described))
-    for r in rends:
-        rs_spec = renderer_spec(folder, handle["Name"], r["Type"], r.get("Properties", {}))
+    drawn_tagged = tagged_variants_drawn([(r["Type"], r.get("Properties", {})) for r in rends])
+    for ri, r in enumerate(rends):
+        rs_spec = renderer_spec(folder, handle["Name"], r["Type"], r.get("Properties", {}), ri in drawn_tagged)
         if not rs_spec.get("hidden"):
             spec["renderers"].append(rs_spec)
     return spec
@@ -698,9 +723,11 @@ def scripted_emitter_spec(loader, system, em, seconds):
         mods["ribbonWidth"] = motion["width"]
     emitter = next((e for e in system.emitters if e.name == name), None)
     renderers = []
-    for src_index, (rtype, props) in enumerate(NiagaraPorter.renderer_exports(system, emitter) if emitter is not None else []):
+    exports = list(NiagaraPorter.renderer_exports(system, emitter) if emitter is not None else [])
+    drawn_tagged = tagged_variants_drawn(exports)
+    for src_index, (rtype, props) in enumerate(exports):
         if props.get("bIsEnabled", True):
-            rs = renderer_spec(loader, name, rtype, props)
+            rs = renderer_spec(loader, name, rtype, props, src_index in drawn_tagged)
             if rs.get("hidden"):
                 continue
             rs["srcIndex"] = src_index
