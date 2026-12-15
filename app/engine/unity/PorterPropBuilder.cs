@@ -1146,23 +1146,48 @@ public static partial class PorterPropBuilder
         if (mesh == null) Miss("mesh", meshName, meshWhy);
         string facing = r.ContainsKey("facing") ? S(r["facing"]) : "Default";
         bool faced = facing == "CameraPosition" || facing == "CameraPlane" || facing == "Velocity";
-        bool negativeX = PorterBlueprintSetup.MeshArrivesMirroredX;
-        bool mirroredMeshes = false;
-        if (negativeX && faced)
+        Vector3 ms = r.ContainsKey("meshScale") && r["meshScale"] != null ? P(V3(r["meshScale"])) : Vector3.one;
+        Vector3 modScale = Vector3.one;
+        bool scaleRange = false;
+        if (mod.ContainsKey("meshScale") && SafeVecMid(mod["meshScale"], out modScale, out scaleRange))
         {
-            pr.flip = new Vector3(1f, 0f, 0f);
-            negativeX = false;
+            var usableScale = new Vector3(
+                Mathf.Abs(modScale.x) > 1e-4f ? modScale.x : 1f,
+                Mathf.Abs(modScale.y) > 1e-4f ? modScale.y : 1f,
+                Mathf.Abs(modScale.z) > 1e-4f ? modScale.z : 1f);
+            ms = Vector3.Scale(ms, P(usableScale));
+            if (usableScale != modScale)
+                log.Add("APPROX " + name + ": initial mesh scale " + modScale.ToString() + " has a zero axis, which is treated as 1 so the mesh keeps its thickness and its other axes still scale");
+            if (scaleRange) log.Add("APPROX " + name + ": initial mesh scale is a random range in Unreal, the middle " + modScale.ToString() + " is used");
         }
-        if (negativeX && mesh != null)
+        var scaleValues = mod.ContainsKey("scaleMeshSize") && mod["scaleMeshSize"] != null ? L(D(mod["scaleMeshSize"])["values"]) : null;
+        var axisFlip = new bool[3];
+        AxisSigns(ms, scaleValues, axisFlip, name);
+        ms = new Vector3(Mathf.Abs(ms.x), Mathf.Abs(ms.y), Mathf.Abs(ms.z));
+        bool mirroredMeshes = false;
+        bool needX = PorterBlueprintSetup.MeshArrivesMirroredX != axisFlip[0], needY = axisFlip[1], needZ = axisFlip[2];
+        bool negX = false, negY = false, negZ = false;
+        if (faced)
         {
-            var mirrored = MirroredMesh(mesh, meshName);
+            pr.flip = new Vector3(needX ? 1f : 0f, needY ? 1f : 0f, needZ ? 1f : 0f);
+        }
+        else if ((needX || needY || needZ) && mesh != null)
+        {
+            var mirrored = MirroredMesh(mesh, meshName, needX, needY, needZ);
             if (mirrored != null)
             {
                 mesh = mirrored;
-                negativeX = false;
                 mirroredMeshes = true;
             }
-            else log.Add("CHECK " + name + ": could not build a mirrored copy of mesh '" + meshName + "', using a negative X particle size (the mesh may draw inside out)");
+            else
+            {
+                negX = needX; negY = needY; negZ = needZ;
+                log.Add("CHECK " + name + ": could not build a mirrored copy of mesh '" + meshName + "', using negative particle sizes (the mesh may draw inside out)");
+            }
+        }
+        else if (!faced)
+        {
+            negX = needX; negY = needY; negZ = needZ;
         }
         pr.renderMode = ParticleSystemRenderMode.Mesh;
         pr.mesh = mesh;
@@ -1183,7 +1208,7 @@ public static partial class PorterPropBuilder
                 }
                 if (mirroredMeshes)
                 {
-                    var extraMirrored = MirroredMesh(extra, extraName);
+                    var extraMirrored = MirroredMesh(extra, extraName, needX, needY, needZ);
                     if (extraMirrored != null) extra = extraMirrored;
                     else log.Add("CHECK " + name + ": could not build a mirrored copy of mesh '" + extraName + "', it may draw inside out");
                 }
@@ -1268,24 +1293,10 @@ public static partial class PorterPropBuilder
                 log.Add("APPROX " + name + ": each particle gets its own orientation from the range (roll, pitch, yaw) " + a.ToString("0.#") + " to " + b.ToString("0.#") + orderNote);
             }
         }
-        Vector3 ms = r.ContainsKey("meshScale") && r["meshScale"] != null ? P(V3(r["meshScale"])) : Vector3.one;
-        Vector3 modScale = Vector3.one;
-        bool scaleRange = false;
-        if (mod.ContainsKey("meshScale") && SafeVecMid(mod["meshScale"], out modScale, out scaleRange))
-        {
-            var usableScale = new Vector3(
-                Mathf.Abs(modScale.x) > 1e-4f ? modScale.x : 1f,
-                Mathf.Abs(modScale.y) > 1e-4f ? modScale.y : 1f,
-                Mathf.Abs(modScale.z) > 1e-4f ? modScale.z : 1f);
-            ms = Vector3.Scale(ms, P(usableScale));
-            if (usableScale != modScale)
-                log.Add("APPROX " + name + ": initial mesh scale " + modScale.ToString() + " has a zero axis, which is treated as 1 so the mesh keeps its thickness and its other axes still scale");
-            if (scaleRange) log.Add("APPROX " + name + ": initial mesh scale is a random range in Unreal, the middle " + modScale.ToString() + " is used");
-        }
         main.startSize3D = true;
-        main.startSizeX = (negativeX ? -1f : 1f) * ms.x;
-        main.startSizeY = ms.y;
-        main.startSizeZ = ms.z;
+        main.startSizeX = (negX ? -1f : 1f) * ms.x;
+        main.startSizeY = (negY ? -1f : 1f) * ms.y;
+        main.startSizeZ = (negZ ? -1f : 1f) * ms.z;
         if (mod.ContainsKey("scaleMeshSize") && mod["scaleMeshSize"] != null)
         {
             var values = L(D(mod["scaleMeshSize"])["values"]);
@@ -1308,7 +1319,7 @@ public static partial class PorterPropBuilder
             else
             {
                 sol.separateAxes = false;
-                sol.size = new ParticleSystem.MinMaxCurve(1f, CurveFrom(values, "X"));
+                sol.size = new ParticleSystem.MinMaxCurve(1f, AbsCurveFrom(values, "X"));
             }
         }
         if (r.ContainsKey("lockedAxis") && r["lockedAxis"] != null)
@@ -1320,33 +1331,36 @@ public static partial class PorterPropBuilder
         log.Add("UNVERIFIED " + name + ": mesh particle orientation uses the same axis mapping as the sky dome meshes");
     }
 
-    static Mesh MirroredMesh(Mesh src, string meshName)
+    static Mesh MirroredMesh(Mesh src, string meshName, bool fx, bool fy, bool fz)
     {
         try
         {
             string dir = specFolder + "/ParticleMeshes";
             if (!AssetDatabase.IsValidFolder(dir)) AssetDatabase.CreateFolder(specFolder, "ParticleMeshes");
-            string path = dir + "/" + Safe(meshName) + "_mirrored.asset";
+            string tag = fx && !fy && !fz ? "" : (fx ? "X" : "") + (fy ? "Y" : "") + (fz ? "Z" : "");
+            string path = dir + "/" + Safe(meshName) + "_mirrored" + tag + ".asset";
             var existing = AssetDatabase.LoadAssetAtPath<Mesh>(path);
             if (src.vertexCount == 0 || src.vertices.Length == 0) return null;
             var m = existing != null ? existing : new Mesh();
             m.Clear();
-            m.name = Safe(meshName) + "_mirrored";
+            m.name = Safe(meshName) + "_mirrored" + tag;
             m.indexFormat = src.indexFormat;
+            var sign = new Vector3(fx ? -1f : 1f, fy ? -1f : 1f, fz ? -1f : 1f);
+            bool odd = ((fx ? 1 : 0) + (fy ? 1 : 0) + (fz ? 1 : 0)) % 2 == 1;
             var v = src.vertices;
             if (v.Length == 0 || v.Length != src.vertexCount) return null;
-            for (int i = 0; i < v.Length; i++) v[i].x = -v[i].x;
+            for (int i = 0; i < v.Length; i++) v[i] = Vector3.Scale(v[i], sign);
             m.vertices = v;
             var n = src.normals;
             if (n.Length == v.Length)
             {
-                for (int i = 0; i < n.Length; i++) n[i].x = -n[i].x;
+                for (int i = 0; i < n.Length; i++) n[i] = Vector3.Scale(n[i], sign);
                 m.normals = n;
             }
             var t = src.tangents;
             if (t.Length == v.Length)
             {
-                for (int i = 0; i < t.Length; i++) t[i] = new Vector4(-t[i].x, t[i].y, t[i].z, -t[i].w);
+                for (int i = 0; i < t.Length; i++) t[i] = new Vector4(t[i].x * sign.x, t[i].y * sign.y, t[i].z * sign.z, odd ? -t[i].w : t[i].w);
                 m.tangents = t;
             }
             m.uv = src.uv;
@@ -1357,11 +1371,14 @@ public static partial class PorterPropBuilder
             for (int s = 0; s < src.subMeshCount; s++)
             {
                 var tris = src.GetTriangles(s);
-                for (int i = 0; i + 2 < tris.Length; i += 3)
+                if (odd)
                 {
-                    int tmp = tris[i + 1];
-                    tris[i + 1] = tris[i + 2];
-                    tris[i + 2] = tmp;
+                    for (int i = 0; i + 2 < tris.Length; i += 3)
+                    {
+                        int tmp = tris[i + 1];
+                        tris[i + 1] = tris[i + 2];
+                        tris[i + 2] = tmp;
+                    }
                 }
                 m.SetTriangles(tris, s);
             }
@@ -1373,6 +1390,35 @@ public static partial class PorterPropBuilder
         catch (Exception)
         {
             return null;
+        }
+    }
+
+    static void AxisSigns(Vector3 ms, List<object> values, bool[] flip, string name)
+    {
+        string[] comps = { "X", "Z", "Y" };
+        string[] labels = { "X", "Y", "Z" };
+        for (int i = 0; i < 3; i++)
+        {
+            float best = ms[i];
+            bool pos = ms[i] > 1e-4f, neg = ms[i] < -1e-4f;
+            if (values != null && values.Count > 0)
+            {
+                best = 0f;
+                pos = false;
+                neg = false;
+                foreach (var vo in values)
+                {
+                    var d = D(vo);
+                    if (!d.ContainsKey(comps[i])) continue;
+                    float e = ms[i] * (float)N(d[comps[i]], 1);
+                    if (Mathf.Abs(e) > Mathf.Abs(best)) best = e;
+                    if (e > 1e-4f) pos = true;
+                    else if (e < -1e-4f) neg = true;
+                }
+            }
+            flip[i] = best < 0f;
+            if (flip[i]) log.Add("APPROX " + name + ": Unreal scale on axis " + labels[i] + " is negative, applied as a mirrored mesh on that axis with the size kept positive (Unity size curves cannot go negative)");
+            if (pos && neg) log.Add("APPROX " + name + ": Unreal scale on axis " + labels[i] + " crosses zero over the particle's life, Unity keeps the larger side's direction and the size follows the absolute value");
         }
     }
 
@@ -1955,11 +2001,24 @@ public static partial class PorterPropBuilder
         return c;
     }
 
+    static AnimationCurve AbsCurveFrom(List<object> values, string comp)
+    {
+        var c = new AnimationCurve();
+        int n = values.Count;
+        for (int i = 0; i < n; i++)
+        {
+            float t = n > 1 ? i / (float)(n - 1) : 0f;
+            c.AddKey(t, Mathf.Abs((float)N(D(values[i])[comp], 1)));
+        }
+        for (int i = 0; i < c.length; i++) c.SmoothTangents(i, 0f);
+        return c;
+    }
+
     static ParticleSystem.MinMaxCurve AxisSizeCurve(List<object> values, string comp)
     {
-        var c = CurveFrom(values, comp);
+        var c = AbsCurveFrom(values, comp);
         float peak = 0f;
-        for (int i = 0; i < c.length; i++) peak = Mathf.Max(peak, Mathf.Abs(c[i].value));
+        for (int i = 0; i < c.length; i++) peak = Mathf.Max(peak, c[i].value);
         if (peak < 1e-4f) return new ParticleSystem.MinMaxCurve(1f);
         return new ParticleSystem.MinMaxCurve(1f, c);
     }

@@ -321,10 +321,11 @@ def curves(r):
             size_pts.append((c, size[:, near].mean(axis=1)))
     size_out, start = [], None
     if size_pts:
-        top = np.max([s for _, s in size_pts], axis=0)
+        stack = np.array([s for _, s in size_pts])
+        top = stack[np.argmax(np.abs(stack), axis=0), np.arange(stack.shape[1])]
         start = {"x": r4(top[0]), "y": r4(top[1]), "z": r4(top[2])}
-        drive = top[0] if top[0] > 0 else 1.0
-        axis = [t if t > 0 else 1.0 for t in top]
+        drive = top[0] if abs(top[0]) > 1e-9 else 1.0
+        axis = [t if abs(t) > 1e-9 else 1.0 for t in top]
         size_out = [{"t": r4(c), "s": r4(s[0] / drive), "x": r4(s[0] / axis[0]), "y": r4(s[1] / axis[1]), "z": r4(s[2] / axis[2])} for c, s in size_pts]
     return color_out, size_out, start
 
