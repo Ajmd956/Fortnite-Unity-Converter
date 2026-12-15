@@ -1151,6 +1151,7 @@ public static partial class PorterPropBuilder
         Vector3 ms = r.ContainsKey("meshScale") && r["meshScale"] != null ? P(V3(r["meshScale"])) : Vector3.one;
         Vector3 modScale = Vector3.one;
         bool scaleRange = false;
+        Vector3 msLo = ms, msHi = ms;
         if (mod.ContainsKey("meshScale") && SafeVecMid(mod["meshScale"], out modScale, out scaleRange))
         {
             var usableScale = new Vector3(
@@ -1158,14 +1159,28 @@ public static partial class PorterPropBuilder
                 Mathf.Abs(modScale.y) > 1e-4f ? modScale.y : 1f,
                 Mathf.Abs(modScale.z) > 1e-4f ? modScale.z : 1f);
             ms = Vector3.Scale(ms, P(usableScale));
+            msLo = ms; msHi = ms;
             if (usableScale != modScale)
                 log.Add("APPROX " + name + ": initial mesh scale " + modScale.ToString() + " has a zero axis, which is treated as 1 so the mesh keeps its thickness and its other axes still scale");
-            if (scaleRange) log.Add("APPROX " + name + ": initial mesh scale is a random range in Unreal, the middle " + modScale.ToString() + " is used");
+            if (scaleRange)
+            {
+                // each particle's own starting size is drawn from this range in Unreal: keep the range per axis
+                Vector3 ra, rb;
+                VecRange(mod["meshScale"], out ra, out rb);
+                Vector3 baseScale = r.ContainsKey("meshScale") && r["meshScale"] != null ? P(V3(r["meshScale"])) : Vector3.one;
+                msLo = Vector3.Scale(baseScale, P(ra));
+                msHi = Vector3.Scale(baseScale, P(rb));
+                for (int ax = 0; ax < 3; ax++)
+                    if (Mathf.Abs(msLo[ax]) < 1e-4f || Mathf.Abs(msHi[ax]) < 1e-4f) { msLo[ax] = ms[ax]; msHi[ax] = ms[ax]; }
+                log.Add("APPLIED " + name + ": initial mesh scale is a random range in Unreal, each particle gets its own size per axis from " + ra.ToString("0.##") + " to " + rb.ToString("0.##") + " (Unreal axes)");
+            }
         }
         var scaleValues = mod.ContainsKey("scaleMeshSize") && mod["scaleMeshSize"] != null ? L(D(mod["scaleMeshSize"])["values"]) : null;
         var axisFlip = new bool[3];
         AxisSigns(ms, scaleValues, axisFlip, name);
         ms = new Vector3(Mathf.Abs(ms.x), Mathf.Abs(ms.y), Mathf.Abs(ms.z));
+        var sizeLo = new Vector3(Mathf.Min(Mathf.Abs(msLo.x), Mathf.Abs(msHi.x)), Mathf.Min(Mathf.Abs(msLo.y), Mathf.Abs(msHi.y)), Mathf.Min(Mathf.Abs(msLo.z), Mathf.Abs(msHi.z)));
+        var sizeHi = new Vector3(Mathf.Max(Mathf.Abs(msLo.x), Mathf.Abs(msHi.x)), Mathf.Max(Mathf.Abs(msLo.y), Mathf.Abs(msHi.y)), Mathf.Max(Mathf.Abs(msLo.z), Mathf.Abs(msHi.z)));
         bool mirroredMeshes = false;
         bool needX = PorterBlueprintSetup.MeshArrivesMirroredX != axisFlip[0], needY = axisFlip[1], needZ = axisFlip[2];
         bool negX = false, negY = false, negZ = false;
@@ -1296,9 +1311,9 @@ public static partial class PorterPropBuilder
             }
         }
         main.startSize3D = true;
-        main.startSizeX = (negX ? -1f : 1f) * ms.x;
-        main.startSizeY = (negY ? -1f : 1f) * ms.y;
-        main.startSizeZ = (negZ ? -1f : 1f) * ms.z;
+        main.startSizeX = SizeRange(negX, sizeLo.x, sizeHi.x);
+        main.startSizeY = SizeRange(negY, sizeLo.y, sizeHi.y);
+        main.startSizeZ = SizeRange(negZ, sizeLo.z, sizeHi.z);
         if (mod.ContainsKey("scaleMeshSize") && mod["scaleMeshSize"] != null)
         {
             var values = L(D(mod["scaleMeshSize"])["values"]);
@@ -1393,6 +1408,13 @@ public static partial class PorterPropBuilder
         {
             return null;
         }
+    }
+
+    static ParticleSystem.MinMaxCurve SizeRange(bool negative, float lo, float hi)
+    {
+        float sign = negative ? -1f : 1f;
+        if (Mathf.Abs(hi - lo) < 1e-5f) return new ParticleSystem.MinMaxCurve(sign * hi);
+        return new ParticleSystem.MinMaxCurve(sign * lo, sign * hi);
     }
 
     static void AxisSigns(Vector3 ms, List<object> values, bool[] flip, string name)

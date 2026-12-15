@@ -128,6 +128,7 @@ class Recorder:
         self.ages = []          # per tick: normalised age of every live particle
         self.colors = []        # and its colour (4, n)
         self.sizes = []         # and its size (3, n): sprite size (x, y, 1) or mesh scale
+        self.psize = {}         # particle id: [(normalised age, size (3,))], when the emitter gives its particles ids
         self.sprite = False
         self.initial = {}       # per attribute: what each particle was born with, (components, born) per birth tick
         self.layout = None      # the emitter's data layout
@@ -171,6 +172,15 @@ class Recorder:
         else:
             size = rows["Scale"]
         norm = age / np.where(ok, life, 1.0)
+        if size is not None:
+            ids = e.attribute("ID")
+            if ids is None:
+                ids = e.attribute("UniqueID")
+            if ids is not None and ids.shape[0] > 0:
+                second = ids.shape[0] > 1
+                for j in np.nonzero(ok)[0]:
+                    key = (int(ids[0, j]), int(ids[1, j]) if second else 0)
+                    self.psize.setdefault(key, []).append((float(norm[j]), np.array(size[:3, j], np.float64)))
         if self.track:
             ids = e.attribute("ID")
             if ids is None:
@@ -328,6 +338,70 @@ def curves(r):
         axis = [t if abs(t) > 1e-9 else 1.0 for t in top]
         size_out = [{"t": r4(c), "s": r4(s[0] / drive), "x": r4(s[0] / axis[0]), "y": r4(s[1] / axis[1]), "z": r4(s[2] / axis[2])} for c, s in size_pts]
     return color_out, size_out, start
+
+
+def size_spread(r):
+    """Particles of one emitter often share one size shape over their life and differ only in the size they start
+    with (a random range per axis). Averaging them blurs both: opposite signs cancel and the range is lost. Each
+    particle's samples are divided by its own largest value per axis; the mean of those ratios is the shape, and
+    the spread of the largest values is the starting range. None when there is nothing to separate."""
+    parts = []
+    for samples in r.psize.values():
+        samples = sorted(samples, key=lambda x: x[0])
+        if len(samples) >= 3:
+            parts.append(np.array([v for _, v in samples]).reshape(len(samples), -1)[:, :3])
+            parts[-1] = (np.array([t for t, _ in samples]), parts[-1])
+    if len(parts) < 2:
+        return None
+    bases = []
+    for ages, arr in parts:
+        bases.append(arr[np.argmax(np.abs(arr), axis=0), np.arange(arr.shape[1])])
+    bases = np.array(bases)
+    mags = np.abs(bases)
+    top, bottom = mags.max(axis=0), mags.min(axis=0)
+    spread = (top - bottom) > 0.03 * np.maximum(top, 1e-9)
+    mixed = [bool(((bases[:, k] < 0).any() and (bases[:, k] > 0).any())) for k in range(bases.shape[1])]
+    if not spread.any() and not any(mixed):
+        return None
+    centers = np.linspace(0.0, 1.0, CURVE_POINTS)
+    half = 0.5 / (CURVE_POINTS - 1)
+    ratio_ages, ratios = [], []
+    for (ages, arr), base in zip(parts, bases):
+        safe = np.where(np.abs(base) > 1e-9, base, 1.0)
+        ratio_ages.append(ages)
+        ratios.append(arr / safe)
+    ages = np.concatenate(ratio_ages)
+    rat = np.vstack(ratios)
+    keep = ages <= 1.0 + 1e-9
+    ages, rat = ages[keep], rat[keep]
+    pts = []
+    for c in centers:
+        near = np.abs(ages - c) <= half + 1e-9
+        if near.any():
+            pts.append((c, rat[near].mean(axis=0)))
+    if not pts:
+        return None
+    stack = np.array([m for _, m in pts])
+    peak = stack[np.argmax(np.abs(stack), axis=0), np.arange(stack.shape[1])]
+    peak = np.where(np.abs(peak) > 1e-9, peak, 1.0)
+    def settle(v):
+        # a curve that ends a hair below zero (an overshoot of the Unreal curve) is zero, not a sign change
+        return 0.0 if -0.1 < v < 0.0 else v
+    shape = [{"t": r4(c), "s": settle(r4(m[0] / peak[0])), "x": settle(r4(m[0] / peak[0])), "y": settle(r4(m[1] / peak[1])), "z": settle(r4(m[2] / peak[2]))} for c, m in pts]
+    scaled = bases * peak
+    lo, hi, mean, signs = [], [], [], []
+    for k in range(scaled.shape[1]):
+        col = scaled[:, k]
+        sign = -1.0 if (col < 0).sum() * 2 > len(col) else 1.0
+        m = np.abs(col)
+        lo.append(r4(m.min())); hi.append(r4(m.max())); mean.append(r4(m.mean())); signs.append(sign)
+    def signed(vals, pick):
+        return {"x": r4(pick(0, vals)), "y": r4(pick(1, vals)), "z": r4(pick(2, vals))}
+    rng = {"min": signed(None, lambda k, _: signs[k] * (lo[k] if signs[k] > 0 else hi[k])),
+           "max": signed(None, lambda k, _: signs[k] * (hi[k] if signs[k] > 0 else lo[k]))}
+    start = signed(None, lambda k, _: signs[k] * mean[k])
+    return {"sizeCurve": shape, "startSize": start, "startSizeRange": rng, "particles": len(parts),
+            "mixedSign": [k for k, m in zip("xyz", mixed) if m]}
 
 
 def stream_curves(r):
@@ -540,6 +614,8 @@ def summarize(system, e, r, required, approximate):
         "colorCurve": color,
         "sizeCurve": size,
         "startSize": start or {"x": 1.0, "y": 1.0, "z": 1.0},
+        "startSizeRange": None,
+        "sizeSpread": None,
         "sizeUnit": "cm" if r.sprite else "scale",
         "initial": initial_ranges(r),
         "streams": stream_curves(r),
@@ -548,6 +624,12 @@ def summarize(system, e, r, required, approximate):
         "noAge": bool(r.total and not r.ages),
         "renderers": renderers(system, e),
     }
+    spread = size_spread(r) if r.psize else None
+    if spread:
+        out["sizeCurve"] = spread["sizeCurve"]
+        out["startSize"] = spread["startSize"]
+        out["startSizeRange"] = spread["startSizeRange"]
+        out["sizeSpread"] = {"particles": spread["particles"], "mixedSign": spread["mixedSign"]}
     return out
 
 

@@ -575,10 +575,21 @@ def scripted_emitter_spec(loader, system, em, seconds):
     mods = {"lifetime": {"min": life_min, "max": life_max}}
     sprite = em["sizeUnit"] == "cm"
     start = em["startSize"]
+    rng = em.get("startSizeRange")
+    lo = (rng or {}).get("min") or start
+    hi = (rng or {}).get("max") or start
     if sprite:
-        mods["spriteSize"] = {"min": xyz([start["x"], start["y"], 0.0]), "max": xyz([start["x"], start["y"], 0.0])}
+        mods["spriteSize"] = {"min": xyz([lo["x"], lo["y"], 0.0]), "max": xyz([hi["x"], hi["y"], 0.0])}
     else:
-        mods["meshScale"] = {"min": xyz([start["x"], start["y"], start["z"]]), "max": xyz([start["x"], start["y"], start["z"]])}
+        mods["meshScale"] = {"min": xyz([lo["x"], lo["y"], lo["z"]]), "max": xyz([hi["x"], hi["y"], hi["z"]])}
+    spread = em.get("sizeSpread")
+    if spread:
+        note("INFERRED", name + ": each of the " + str(spread["particles"]) + " particles starts at its own random size (" + ", ".join(
+            k + " " + str(round(abs(lo[k]), 2)) + " to " + str(round(abs(hi[k]), 2)) for k in ("x", "y", "z") if abs(hi[k] - lo[k]) > 1e-3 * max(abs(hi[k]), 1e-9)) +
+            "), the size shape over life is the same for all, so the range is kept and the shape is averaged on its own")
+        if spread.get("mixedSign"):
+            note("APPROX", name + ": the starting size is negative for some particles and positive for others on axis " + "/".join(spread["mixedSign"]) +
+                 " in Unreal; Unity cannot mirror a single particle, so the sign of the larger group is used for all")
     curve = em["sizeCurve"]
     if curve and max(abs(p[a] - 1.0) for p in curve for a in ("x", "y", "z") if a in p) > 1e-3:
         values = [{"X": v["x"], "Y": v["y"], "Z": v["z"]} for v in resample(curve, ("x", "y", "z"), len(curve))]
