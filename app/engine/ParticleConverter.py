@@ -375,7 +375,8 @@ def emitter_spec(folder, sysdata, handle):
         m["dynamicParams"] = dm
         if any(("binding" in c or c.get("mode") in ("UniformCurve", "NonUniformCurve")) for p in dm.values() for c in p.values()):
             note("UNSUPPORTED", handle["Name"] + ": dynamic material parameters with curves/bindings (not applied; shader needs custom vertex streams)")
-    spec["unhandledModules"] = sorted(k for k in mods if k not in HANDLED_MODULES)
+    # a module the asset stores with no settings at all is the engine's default and changes nothing (SolveVelocitiesAndForces with no drag or force)
+    spec["unhandledModules"] = sorted(k for k in mods if k not in HANDLED_MODULES and mods[k])
     if spec["unhandledModules"]:
         spec["unhandledRaw"] = {k: mods[k] for k in spec["unhandledModules"]}
         described = [k + " (settings: " + ", ".join(sorted(mods[k].keys())) + ")" if mods[k] else k for k in spec["unhandledModules"]]
@@ -472,6 +473,58 @@ def stream_spec(emname, em, rs):
                 note("APPROX", emname + ": " + attr + " component " + "xyzw"[k] + " is a random range that also changes with age, Unity picks between the lowest and highest curve")
         out["dp"].append({"index": i, "attr": attr, "comps": comps})
     return out
+
+
+def _channel_samples(d, points):
+    """One Dynamic Material Parameter channel of a stateless emitter as a stream component: a constant, a range
+    a particle draws from, or the curve over normalised age sampled on `points` points. (component, uses binding)"""
+    if not d:
+        return {"mode": "const", "value": 0.0}, False
+    if d.get("binding"):
+        return {"mode": "const", "value": 0.0}, True
+    mode = str(d.get("mode") or "")
+    values = d.get("values")
+    if values and ("Curve" in mode or "Gradient" in mode):
+        vals = [float(v) if not isinstance(v, dict) else float(next(iter(v.values()))) for v in values]
+        a, b = (d.get("timeRange") or [0.0, 1.0])
+        a, b = (0.0 if a is None else float(a)), (1.0 if b is None else float(b))
+        span = max(b - a, 1e-9)
+        out = []
+        for i in range(points):
+            x = min(max((i / float(points - 1) - a) / span, 0.0), 1.0) * (len(vals) - 1)
+            lo = min(int(x), len(vals) - 1)
+            hi = min(lo + 1, len(vals) - 1)
+            out.append(vals[lo] * (1 - (x - lo)) + vals[hi] * (x - lo))
+        if max(out) - min(out) < 1e-6:
+            return {"mode": "const", "value": out[0]}, False
+        return {"mode": "curve", "values": out}, False
+    lo = d.get("min", values[0] if values else 0.0)
+    hi = d.get("max", values[-1] if values and "Range" in mode else lo)
+    lo, hi = float(lo), float(hi)
+    if "Constant" in mode or abs(hi - lo) < 1e-9:
+        return {"mode": "const", "value": lo}, False
+    return {"mode": "range", "min": min(lo, hi), "max": max(lo, hi)}, False
+
+
+def stateless_dp_streams(name, spec, rs, points=16):
+    """Dynamic Material Parameters of a stateless emitter straight from its module: its particles have no Age
+    attribute to replay, but the module's curves are over normalised age already."""
+    dm = spec["modules"].get("dynamicParams")
+    if not dm:
+        return None
+    out, bound = [], False
+    for key in sorted(dm):
+        digits = "".join(ch for ch in key if ch.isdigit())
+        index = int(digits) if digits else 0
+        attrs = rs.get("dpAttrs") or []
+        attr = attrs[index] if index < len(attrs) else key
+        comps = []
+        for c in "XYZW":
+            comp, uses = _channel_samples(dm[key].get(c), points)
+            comps.append(comp)
+            bound = bound or uses
+        out.append({"index": index, "attr": attr, "comps": comps})
+    return out, bound
 
 
 def light_stream_spec(emname, em, rs):
@@ -856,6 +909,15 @@ def run_system(source, path, out, name, scripts=None, seconds=6.0):
             # Dynamic Parameters of a stateless emitter come from the replay, like a scripted one's (colour stays with its modules)
             for rs in spec["renderers"]:
                 if rs["type"] in ("Mesh", "Sprite", "Decal"):
+                    built = stateless_dp_streams(em["name"], spec, rs)
+                    if built:
+                        rs["streams"] = {"color": None, "dp": built[0]}
+                        if built[1]:
+                            note("UNSUPPORTED", em["name"] + ": a Dynamic Material Parameter of this stateless emitter is bound to a system value, held at 0")
+                        else:
+                            report[:] = [r for r in report if not r.startswith("UNSUPPORTED: " + em["name"] + ": dynamic material parameters with curves/bindings")]
+                        note("INFERRED", em["name"] + ": Dynamic Material Parameters of this stateless emitter are sampled from its module's curves over the particle's life (" + ", ".join(str(d["attr"]) for d in built[0]) + ")")
+                        continue
                     rs["streams"] = stream_spec(em["name"], em, rs)
                     rs["streams"]["color"] = None
             replayed = replay_position(em)

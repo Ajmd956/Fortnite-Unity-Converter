@@ -130,6 +130,7 @@ class Recorder:
         self.sizes = []         # and its size (3, n): sprite size (x, y, 1) or mesh scale
         self.psize = {}         # particle id: [(normalised age, size (3,))], when the emitter gives its particles ids
         self.sprite = False
+        self.mesh_only = False  # drawn only by mesh renderers: its size is Scale even when a SpriteSize attribute exists
         self.initial = {}       # per attribute: what each particle was born with, (components, born) per birth tick
         self.layout = None      # the emitter's data layout
         self.snapshots = {}     # second: what was alive then, for the diagnostics
@@ -155,7 +156,7 @@ class Recorder:
                 self.lifetimes.extend(rows["Lifetime"][0, count - born:count].tolist())
         for at in DIAG_TIMES:
             if abs(t0 + DT - at) < DT / 2:
-                self.snapshots[at] = snapshot(e, count)
+                self.snapshots[at] = snapshot(e, count, self.mesh_only)
         age, life = rows["Age"], rows["Lifetime"]
         if age is None or life is None or not count:
             return
@@ -166,6 +167,8 @@ class Recorder:
         if not ok.any():
             return
         size = rows["SpriteSize"]
+        if size is not None and self.mesh_only and rows["Scale"] is not None:
+            size = None
         if size is not None:
             self.sprite = True
             size = np.vstack([size[:2], np.ones((1, count))])
@@ -203,7 +206,7 @@ class Recorder:
 DIAG_TIMES = (0.1, 0.5, 1.0, 2.0, 4.0)
 
 
-def snapshot(e, count):
+def snapshot(e, count, mesh_only=False):
     """Live particles at one moment: how many, the box they fill (cm) and their mean size."""
     out = {"count": count, "box": None, "size": None}
     if not count:
@@ -212,12 +215,21 @@ def snapshot(e, count):
     if pos is not None and pos.shape[0] >= 3:
         p = np.array(pos[:3, :count], np.float64)
         out["box"] = [float(v) for v in (p.max(axis=1) - p.min(axis=1))]
-    size = e.attribute("SpriteSize")
+    size = None if mesh_only else e.attribute("SpriteSize")
     if size is None:
         size = e.attribute("Scale")
     if size is not None:
         out["size"] = [float(v) for v in np.array(size[:, :count], np.float64).mean(axis=1)]
     return out
+
+
+def mesh_only(system, emitter):
+    """True when the emitter's enabled renderers are all mesh renderers."""
+    try:
+        kinds = [t for t, props in renderer_exports(system, emitter) if props.get("bIsEnabled", True)]
+    except Exception:
+        return False
+    return bool(kinds) and all("Mesh" in t for t in kinds)
 
 
 def play(exports, user, seconds, seed=1):
@@ -228,6 +240,7 @@ def play(exports, user, seconds, seed=1):
         for e in system.emitters:
             if e.name not in recorders:
                 recorders[e.name] = Recorder(tracked_names(system, e))
+                recorders[e.name].mesh_only = mesh_only(system, e)
             recorders[e.name].tick(e, i * DT)
         if system.done:
             break
