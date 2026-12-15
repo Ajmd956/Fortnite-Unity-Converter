@@ -611,6 +611,84 @@ def _box(bounds):
     return [min(x, y) for x, y in zip(a, b)], [max(x, y) for x, y in zip(a, b)]
 
 
+def _export_index(ref):
+    path = (ref or "").rpartition(".")[2]
+    return int(path) if path.isdigit() else None
+
+
+def stored_curves(system, emitter_name):
+    """The sampled curves an emitter's cooked update script still holds: [(width, samples)] in asset order, widths 4 (colour) and 1 (float)."""
+    exports = getattr(system, "exports", None) or []
+    pattern = re.compile("^" + re.escape(emitter_name) + r"_\d+$")
+    found = []
+    for e in exports:
+        if e["type"] not in ("NiagaraDataInterfaceCurve", "NiagaraDataInterfaceColorCurve"):
+            continue
+        si = _export_index(e.get("outer"))
+        if si is None or si >= len(exports) or exports[si]["name"] != "UpdateScript":
+            continue
+        ei = _export_index(exports[si].get("outer"))
+        if ei is None or ei >= len(exports) or not pattern.match(exports[ei]["name"]):
+            continue
+        lut = e["props"].get("ShaderLUT") or []
+        width = 4 if e["type"] == "NiagaraDataInterfaceColorCurve" else 1
+        count = int(_float(e["props"].get("LUTNumSamplesMinusOne"))) + 1
+        if len(lut) != count * width or count < 2 or not all(isinstance(v, (int, float)) for v in lut):
+            continue
+        found.append((width, [[float(v) for v in lut[i * width:(i + 1) * width]] for i in range(count)]))
+    return found
+
+
+def _resample_samples(samples, count=16):
+    n = len(samples)
+    out = []
+    for k in range(count):
+        x = k / (count - 1) * (n - 1)
+        a = min(int(x), n - 1)
+        b = min(a + 1, n - 1)
+        out.append([u + (v - u) * (x - a) for u, v in zip(samples[a], samples[b])])
+    return out
+
+
+def placeholder_curves(system, name, sprite):
+    """Colour, alpha and size over a particle's life for a GPU emitter placeholder, from the curves its cook still stores. Which attribute a
+    float curve drives is not stored, so it is inferred and reported."""
+    curves = stored_curves(system, name)
+    colours = [c for w, c in curves if w == 4]
+    floats = [c for w, c in curves if w == 1]
+    if not colours and not floats:
+        return {}, None
+    mods = {}
+    notes = []
+    colour = _resample_samples(colours[0]) if colours else None
+    alpha_free = colour is not None and max(c[3] for c in colour) < 0.01
+    alpha = size = None
+    if floats:
+        if colour is None or alpha_free:
+            alpha = _resample_samples(floats[0])
+            notes.append("first float curve as alpha")
+            if len(floats) > 1:
+                size = _resample_samples(floats[1])
+                notes.append("second float curve as size")
+        else:
+            size = _resample_samples(floats[0])
+            notes.append("float curve as size")
+        if len(floats) > 2:
+            notes.append(str(len(floats) - 2) + " further float curves not used")
+    if colour is not None:
+        notes.insert(0, "colour curve as colour over life")
+    values = []
+    for k in range(16):
+        c = colour[k] if colour is not None else [1.0, 1.0, 1.0, 1.0]
+        a = alpha[k][0] if alpha is not None else c[3]
+        values.append({"R": c[0], "G": c[1], "B": c[2], "A": a})
+    if colour is not None or alpha is not None:
+        mods["scaleColor"] = {"values": values}
+    if size is not None:
+        mods["scaleSpriteSize" if sprite else "scaleMeshSize"] = {"values": [{"X": v[0], "Y": v[0], "Z": v[0]} for v in size]}
+    return mods, "; ".join(notes) + " (the curves are stored over 0 to 1 of the particle's life, which Unreal does not say outright)"
+
+
 def gpu_placeholder_spec(loader, system, handle, version):
     """A GPU emitter whose cook kept only the compiled GPU shader, built from what the asset still stores: its renderers
     (material or mesh), whether it simulates in local space, its fixed bounds as the area particles spread over, and its
@@ -649,6 +727,10 @@ def gpu_placeholder_spec(loader, system, handle, version):
             mods["velocityType"] = "Linear"
     else:
         mods["meshScale"] = {"min": xyz([1.0, 1.0, 1.0]), "max": xyz([1.0, 1.0, 1.0])}
+    curve_mods, curve_note = placeholder_curves(system, name, sprite)
+    mods.update(curve_mods)
+    if curve_note:
+        note("INFERRED", name + ": GPU emitter placeholder uses the curves its cook still stores: " + curve_note)
     fixed = bool(version.get("bFixedBounds")) or "Fixed" in str(version.get("CalculateBoundsMode"))
     box = _box(version.get("FixedBounds")) if fixed else None
     if box is not None:
