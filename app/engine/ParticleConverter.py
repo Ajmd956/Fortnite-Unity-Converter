@@ -461,6 +461,11 @@ def stream_spec(emname, em, rs):
     if c and c["width"] == 4:
         n = len(c["mean"])
         out["color"] = [{"t": i / float(n - 1), "r": m[0], "g": m[1], "b": m[2], "a": m[3]} for i, m in enumerate(c["mean"])]
+        if all(abs(q["a"]) < 1e-6 for q in out["color"]):
+            # Unreal draws these particles, so its material does not use the colour's alpha; a zero alpha sent to Unity would hide them
+            for q in out["color"]:
+                q["a"] = 1.0
+            note("INFERRED", emname + ": the particle colour's alpha is 0 for its whole life in Unreal yet it is drawn, so its material ignores it; alpha 1 is sent to Unity so the particles are not hidden")
         spread = max(max(abs(hi[k] - lo[k]) for k in range(3)) for lo, hi in zip(c["min"], c["max"]))
         if spread > 0.02 * max(max(m[:3]) for m in c["mean"]):
             note("APPROX", emname + ": colour attribute " + rs["colorAttr"] + " differs between particles (up to " + str(round(spread, 3)) + " apart), the average over all particles is used")
