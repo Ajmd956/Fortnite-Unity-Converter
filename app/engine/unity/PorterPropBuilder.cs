@@ -1082,6 +1082,7 @@ public static partial class PorterPropBuilder
             pr.renderMode = ParticleSystemRenderMode.Stretch;
             float widthMid = (smin.x + smax.x) * 0.5f, heightMid = (smin.y + smax.y) * 0.5f;
             pr.lengthScale = widthMid > 1e-6f ? Mathf.Max(0.01f, heightMid / widthMid) : 1f;
+            main.startSizeY = new ParticleSystem.MinMaxCurve(smin.x * CmToM, smax.x * CmToM);
             pr.velocityScale = placeholder ? 0.1f : 0f;
             log.Add("APPROX " + name + ": velocity-aligned sprite mapped to Stretched Billboard, length scale " + pr.lengthScale.ToString("0.###") + " from the sprite's height over width" + (placeholder ? ", speed scale 0.1 because its motion is a placeholder" : "") + " (check width/length visually)");
         }
@@ -2100,6 +2101,53 @@ public static partial class PorterPropBuilder
         return new ParticleSystem.MinMaxCurve(1f, c);
     }
 
+    static List<int> GradientKeyIndices(List<object> values, int limit)
+    {
+        int n = values.Count;
+        var picked = new List<int>();
+        if (n <= limit)
+        {
+            for (int i = 0; i < n; i++) picked.Add(i);
+            return picked;
+        }
+        var rgba = new float[n][];
+        for (int i = 0; i < n; i++)
+        {
+            var c = D(values[i]);
+            rgba[i] = new float[] { (float)N(c["R"], 1), (float)N(c["G"], 1), (float)N(c["B"], 1), (float)N(c.ContainsKey("A") ? c["A"] : null, 1) };
+        }
+        picked.Add(0);
+        picked.Add(n - 1);
+        while (picked.Count < limit)
+        {
+            int worst = -1;
+            float worstErr = 1e-5f;
+            for (int i = 1; i < n - 1; i++)
+            {
+                if (picked.Contains(i)) continue;
+                int lo = 0, hi = n - 1;
+                foreach (int k in picked)
+                {
+                    if (k < i && k > lo) lo = k;
+                    if (k > i && k < hi) hi = k;
+                }
+                float f = (i - lo) / (float)(hi - lo);
+                float err = 0f;
+                for (int ch = 0; ch < 4; ch++)
+                    err = Mathf.Max(err, Mathf.Abs(rgba[i][ch] - Mathf.Lerp(rgba[lo][ch], rgba[hi][ch], f)));
+                if (err > worstErr)
+                {
+                    worstErr = err;
+                    worst = i;
+                }
+            }
+            if (worst < 0) break;
+            picked.Add(worst);
+        }
+        picked.Sort();
+        return picked;
+    }
+
     static Gradient BuildGradient(List<object> values, out float maxScale)
     {
         int n = values.Count;
@@ -2110,12 +2158,13 @@ public static partial class PorterPropBuilder
             maxScale = Mathf.Max(maxScale, (float)N(c["R"], 1), (float)N(c["G"], 1), (float)N(c["B"], 1));
         }
         float norm = maxScale > 1f ? maxScale : 1f;
-        int m = Mathf.Min(8, Mathf.Max(n, 2));
+        var picked = GradientKeyIndices(values, 8);
+        int m = Mathf.Max(picked.Count, 2);
         var ck = new GradientColorKey[m];
         var ak = new GradientAlphaKey[m];
         for (int i = 0; i < m; i++)
         {
-            int idx = n > 1 ? Mathf.RoundToInt(i * (n - 1) / (float)(m - 1)) : 0;
+            int idx = n > 1 ? picked[Mathf.Min(i, picked.Count - 1)] : 0;
             float t = n > 1 ? idx / (float)(n - 1) : (float)i / (m - 1);
             var c = D(values[Mathf.Min(idx, n - 1)]);
             var col = new Color((float)N(c["R"], 1) / norm, (float)N(c["G"], 1) / norm, (float)N(c["B"], 1) / norm);

@@ -39,6 +39,17 @@ def remember(name, ref):
         PATHS[name] = p
 
 
+def drop_ghosts(data):
+    """A dump can list an object twice: the real one and an empty copy with no properties. Name lookups must never reach the empty copy."""
+    if not isinstance(data, list):
+        return data
+    real = set()
+    for o in data:
+        if isinstance(o, dict) and o.get("Properties"):
+            real.add((o.get("Type"), o.get("Name"), (o.get("Outer") or {}).get("ObjectName")))
+    return [o for o in data if not (isinstance(o, dict) and not o.get("Properties") and (o.get("Type"), o.get("Name"), (o.get("Outer") or {}).get("ObjectName")) in real)]
+
+
 class Loader:
     """Hands out a package's exports by name: from the game through the app's bridge, or from a folder of JSON files."""
 
@@ -81,6 +92,7 @@ class Loader:
                         break
                     except (OSError, ValueError):
                         data = None
+        data = drop_ghosts(data)
         self.cache[name] = data
         return data
 

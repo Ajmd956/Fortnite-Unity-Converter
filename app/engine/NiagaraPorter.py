@@ -532,6 +532,7 @@ def summarize(system, e, r, required, approximate):
         "bursts": bursts,
         "loopPeriod": period,
         "rate": rate,
+        "firstBirth": r4(min(t for t, n in r.births)) if r.births else 0.0,
         "totalBorn": int(r.total),
         "maxAlive": int(r.max_alive),
         "lifetimeMin": r4(life.min()) if life is not None else 0.0,

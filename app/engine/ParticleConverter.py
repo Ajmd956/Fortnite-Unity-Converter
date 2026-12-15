@@ -1,4 +1,4 @@
-import json, os, re, sys
+import json, math, os, re, sys
 
 from PropBlueprint import report, PATHS, note, load, short, asset_name, vec, rot, dist, rpy_dist, mesh_slots, package_of, finish, Loader
 
@@ -502,6 +502,53 @@ def replay_position(em):
     return {"min": [float(v) for v in pos["min"]], "max": [float(v) for v in pos["max"]], "births": int(em["totalBorn"])}
 
 
+def _blend(a, b, f):
+    if isinstance(a, dict):
+        return {k: (a[k] + (b[k] - a[k]) * f if isinstance(a[k], (int, float)) and not isinstance(a[k], bool) and k != "t" else a[k]) for k in a}
+    if isinstance(a, (list, tuple)):
+        return [x + (y - x) * f for x, y in zip(a, b)]
+    return a + (b - a) * f
+
+
+def hold(seq, frac):
+    """A curve Unreal plays over a short lifetime, as the same curve over a longer one: it runs in the first `frac` of it, then holds its last value."""
+    n = len(seq)
+    if n < 2 or frac >= 0.999:
+        return seq
+    count = int(min(512, max(32, math.ceil(n / frac))))
+    out = []
+    for k in range(count):
+        x = min((k / (count - 1)) / frac, 1.0) * (n - 1)
+        a = min(int(x), n - 1)
+        b = min(a + 1, n - 1)
+        out.append(_blend(seq[a], seq[b], x - a))
+    if isinstance(out[0], dict) and "t" in out[0]:
+        for k, o in enumerate(out):
+            o["t"] = k / (count - 1)
+    return out
+
+
+def hold_emitter(mods, renderers, frac):
+    for key in ("scaleSpriteSize", "scaleMeshSize", "scaleColor"):
+        if mods.get(key) and mods[key].get("values"):
+            mods[key] = dict(mods[key], values=hold(mods[key]["values"], frac))
+    for rs in renderers:
+        st = rs.get("streams")
+        if not st:
+            continue
+        if st.get("color"):
+            st["color"] = hold(st["color"], frac)
+        for dp in st.get("dp") or []:
+            for comp in dp.get("comps") or []:
+                if comp.get("mode") == "curve":
+                    comp["values"] = hold(comp["values"], frac)
+                elif comp.get("mode") == "curves":
+                    comp["min"] = hold(comp["min"], frac)
+                    comp["max"] = hold(comp["max"], frac)
+        if st.get("radius"):
+            st["radius"] = hold(st["radius"], frac)
+
+
 def scripted_emitter_spec(loader, system, em, seconds):
     """An emitter the replay played (one that is not stateless) as the same emitter spec the Unity builder reads."""
     import NiagaraPorter
@@ -518,8 +565,12 @@ def scripted_emitter_spec(loader, system, em, seconds):
         spawn.append({"type": "Rate", "rate": {"min": rate, "max": rate}})
     life_min, life_max = em["lifetimeMin"], em["lifetimeMax"]
     if em["persistent"] or life_max <= 0:
+        real_life = em["lifetimeMax"]
         life_min = life_max = float(seconds)
         note("APPROX", name + ": particles stay alive in the replay, lifetime set to the " + str(seconds) + " seconds played")
+        hold_frac = real_life / float(seconds) if 0 < real_life < seconds else None
+    else:
+        hold_frac = None
     init = em.get("initial") or {}
     mods = {"lifetime": {"min": life_min, "max": life_max}}
     sprite = em["sizeUnit"] == "cm"
@@ -569,11 +620,22 @@ def scripted_emitter_spec(loader, system, em, seconds):
     note("APPROX", name + ": scripted emitter, built from a replay of its scripts (spawn counts, lifetime, colour and size curves, and starting position, velocity and rotation as ranges)")
     if em["requires"]:
         note("INFERRED", name + ": only emits when the game sets " + ", ".join(em["requires"]) + " to 1, the replay set it")
+    start_delay = 0.0
+    if rate and not period and not bursts:
+        first = float(em.get("firstBirth") or 0.0)
+        gap = first - 1.0 / rate
+        if gap > 0.05:
+            start_delay = round(gap, 3)
+            note("INFERRED", name + ": first particle appears at " + str(round(first, 3)) + " s in Unreal, a start delay of " + str(start_delay) + " s is added so Unity's rate spawning lines up")
+    if hold_frac:
+        hold_emitter(mods, renderers, hold_frac)
+        note("INFERRED", name + ": its curves run over Unreal's " + str(round(em["lifetimeMax"], 3)) + " s lifetime and then hold, so they are stretched to the " + str(seconds) + " seconds the particle stays alive in Unity")
     return {
         "name": name,
         "local": bool(em["local"]),
         "maxAlive": int(em["maxAlive"]),
-        "loop": {"duration": {"min": duration, "max": duration}, "delay": None, "delayEnabled": False, "delayFirstOnly": False,
+        "loop": {"duration": {"min": duration, "max": duration}, "delay": ({"min": start_delay, "max": start_delay} if start_delay else None),
+                 "delayEnabled": bool(start_delay), "delayFirstOnly": bool(start_delay),
                  "behavior": "Once" if one_shot else "Infinite"},
         "spawn": spawn,
         "modules": mods,
