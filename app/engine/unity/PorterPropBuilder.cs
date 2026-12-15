@@ -1950,6 +1950,29 @@ public static partial class PorterPropBuilder
         return Vector4.zero;
     }
 
+    // A mesh imported from an FBX with Read/Write off (Unity's default) cannot be drawn by a Particle System once it is copied, so the copy is rebuilt from its data, which is readable.
+    static Mesh ReadableCopy(Mesh src)
+    {
+        if (src.isReadable) return UnityEngine.Object.Instantiate(src);
+        var m = new Mesh();
+        m.name = src.name;
+        m.indexFormat = src.indexFormat;
+        m.vertices = src.vertices;
+        m.normals = src.normals;
+        m.tangents = src.tangents;
+        m.colors32 = src.colors32;
+        for (int ch = 0; ch < 8; ch++)
+        {
+            var uvs = new List<Vector4>();
+            src.GetUVs(ch, uvs);
+            if (uvs.Count > 0) m.SetUVs(ch, uvs);
+        }
+        m.subMeshCount = src.subMeshCount;
+        for (int sm = 0; sm < src.subMeshCount; sm++) m.SetTriangles(src.GetTriangles(sm), sm);
+        m.bounds = src.bounds;
+        return m;
+    }
+
     // Copies each particle mesh with every vertex's own position in UV3 and UV4, which the shader compares with where the vertex is drawn.
     static bool BakeMeshPositions(ParticleSystemRenderer pr)
     {
@@ -1971,8 +1994,13 @@ public static partial class PorterPropBuilder
             string path = dir + "/" + Safe(src.name) + "_pivot.asset";
             var copy = AssetDatabase.LoadAssetAtPath<Mesh>(path);
             bool fresh = copy == null;
-            if (fresh) copy = UnityEngine.Object.Instantiate(src);
-            else EditorUtility.CopySerialized(src, copy);
+            Mesh readable = ReadableCopy(src);
+            if (fresh) copy = readable;
+            else
+            {
+                EditorUtility.CopySerialized(readable, copy);
+                UnityEngine.Object.DestroyImmediate(readable);
+            }
             copy.name = Safe(src.name) + "_pivot";
             var v = copy.vertices;
             var xy = new Vector2[v.Length];
