@@ -168,6 +168,20 @@ def renderer_spec(folder, emname, rtype_name, rp):
     rs["colorAttr"], rs["dpAttrs"] = NiagaraPorter.renderer_bindings(rp)
     rs["sortMode"] = str(rp.get("SortMode", "")).split("::")[-1]
     rs["castShadows"] = bool(rp.get("bCastShadows", False))
+    hint = rp.get("SortOrderHint")
+    rs["sortOrder"] = int(hint) if isinstance(hint, (int, float)) and not isinstance(hint, bool) else 0
+    params = rp.get("MaterialParameters") or {}
+    scalars = {}
+    for entry in params.get("ScalarParameters") or []:
+        pname, value = entry.get("MaterialParameterName"), entry.get("Value")
+        if pname and pname != "None" and isinstance(value, (int, float)) and not isinstance(value, bool):
+            scalars[str(pname)] = float(value)
+    rs["materialScalars"] = scalars
+    for kind in ("VectorParameters", "Vector4Parameters", "TextureParameters"):
+        if params.get(kind):
+            note("UNSUPPORTED", emname + ": renderer material " + kind + " " + brief(params[kind], 120) + " (only scalar overrides are carried)")
+    if rp.get("RendererVisibility"):
+        note("UNSUPPORTED", emname + ": renderer visibility tag " + str(rp.get("RendererVisibility")) + " (Unreal shows this renderer only to views with that tag; it is drawn in Unity)")
     if rp.get("bEnableDistanceCulling"):
         note("UNSUPPORTED", emname + ": renderer camera distance culling (a Unity Particle System has no per-renderer distance cull)")
     if rs["type"] == "Sprite":

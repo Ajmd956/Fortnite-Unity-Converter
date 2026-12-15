@@ -462,6 +462,7 @@ public static partial class PorterPropBuilder
         }
 
         bool streamed = !isRibbon && !isLight && BuildColorStreams(ps, pr, mod, name, rends.Count > 0 ? D(rends[0]) : null);
+        ApplyRendererSettings(pr, rends.Count > 0 ? D(rends[0]) : null, name);
         if (!streamed && mod.ContainsKey("scaleColor") && mod["scaleColor"] != null)
         {
             var values = L(D(mod["scaleColor"])["values"]);
@@ -1955,6 +1956,82 @@ public static partial class PorterPropBuilder
         }
         pr.SetMeshes(baked);
         return true;
+    }
+
+    static string ScalarPropertyName(string parameter)
+    {
+        var sb = new StringBuilder();
+        foreach (char ch in parameter) sb.Append(ch < 128 && (char.IsLetterOrDigit(ch) || ch == '_') ? ch : '_');
+        string id = sb.ToString();
+        if (id.Length > 0 && char.IsDigit(id[0])) id = "_" + id;
+        string raw = "_S_" + id;
+        var collapsed = new StringBuilder();
+        for (int i = 0; i < raw.Length; i++)
+            if (!(raw[i] == '_' && i > 0 && raw[i - 1] == '_')) collapsed.Append(raw[i]);
+        return collapsed.ToString();
+    }
+
+    static Material ScalarCopy(Material src, string emitter)
+    {
+        string srcPath = AssetDatabase.GetAssetPath(src);
+        string dir = string.IsNullOrEmpty(srcPath) ? specFolder : Path.GetDirectoryName(srcPath).Replace('\\', '/');
+        string path = dir + "/" + Safe(src.name) + "_" + Safe(currentBlueprint) + "_" + Safe(emitter) + "_params.mat";
+        var existing = AssetDatabase.LoadAssetAtPath<Material>(path);
+        if (existing != null)
+        {
+            EditorUtility.CopySerialized(src, existing);
+            existing.name = Path.GetFileNameWithoutExtension(path);
+            return existing;
+        }
+        var inst = new Material(src);
+        AssetDatabase.CreateAsset(inst, path);
+        return inst;
+    }
+
+    static void ApplyRendererSettings(ParticleSystemRenderer pr, Dictionary<string, object> rend, string name)
+    {
+        if (rend == null) return;
+        if (rend.ContainsKey("sortOrder") && rend["sortOrder"] != null)
+        {
+            int order = (int)N(rend["sortOrder"], 0);
+            if (order != 0)
+            {
+                pr.sortingOrder = Mathf.Clamp(order, -32768, 32767);
+                log.Add("APPLIED " + name + ": Unreal sort order hint " + order + " as the renderer's Order in Layer (it only orders against other transparent objects of the same sorting layer)");
+            }
+        }
+        if (!rend.ContainsKey("materialScalars") || rend["materialScalars"] == null) return;
+        var scalars = D(rend["materialScalars"]);
+        if (scalars.Count == 0) return;
+        var mats = pr.sharedMaterials;
+        bool changed = false;
+        string ownTail = "_" + Safe(currentBlueprint) + "_" + Safe(name);
+        for (int i = 0; i < mats.Length; i++)
+        {
+            var m = mats[i];
+            if (m == null) continue;
+            bool own = m.name.EndsWith(ownTail) || m.name.EndsWith(ownTail + "_params");
+            Material target = null;
+            foreach (var kv in scalars)
+            {
+                string prop = ScalarPropertyName(kv.Key);
+                if (!m.HasProperty(prop))
+                {
+                    log.Add("CHECK " + name + ": renderer material override '" + kv.Key + "' = " + N(kv.Value, 0).ToString("0.###", CultureInfo.InvariantCulture) + " has no matching property " + prop + " on " + m.name + " (that part of the Unreal material was not converted)");
+                    continue;
+                }
+                if (target == null) target = own ? m : ScalarCopy(m, name);
+                target.SetFloat(prop, (float)N(kv.Value, 0));
+                log.Add("APPLIED " + name + ": renderer material override " + prop + " = " + N(kv.Value, 0).ToString("0.###", CultureInfo.InvariantCulture));
+            }
+            if (target != null)
+            {
+                EditorUtility.SetDirty(target);
+                mats[i] = target;
+                changed = true;
+            }
+        }
+        if (changed) pr.sharedMaterials = mats;
     }
 
     static Material StreamCopy(Material src, string emitter)
