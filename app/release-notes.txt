@@ -1,7 +1,11 @@
 ## Fixed
+- Particles that never die in Unreal and keep changing in a repeating cycle (the butterfly's wing flap) now keep moving in Unity. The flap was read on 16 points over the first 5 seconds and then frozen; it is now read densely over whole cycles and Unity replays that loop
+- Particles that Unreal moves with random per-particle noise (the butterfly's sparkles) now spread out in Unity. Only their average drift was kept, which is nearly zero, so they barely left their spawn point
 - Meshes now keep their vertex colours. They were lost on every export, so shaders that use vertex colour as a mask (wing flapping, vertex movement, fades) treated every vertex as white
 - Vertex animation on particle meshes now reads the mesh's second UV set instead of the particle colour, so masks based on it (like the butterfly wing flap falloff) match Unreal
 
 ## Known limits
+- A looping flap starts in its repeating state, so the first fraction of a second of Unreal's start-up ramp is not reproduced
+- Particles whose motion is set by position scripts (the butterfly's shards) are still placed as a random box and do not animate
 - Shaders and prefabs converted before this update keep the old result. Convert them again to pick up the fix
 - Meshes exported by the fallback path (used only when the full export fails) still carry no vertex colours

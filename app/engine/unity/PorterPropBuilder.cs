@@ -930,36 +930,72 @@ public static partial class PorterPropBuilder
             vol.speedModifier = new ParticleSystem.MinMaxCurve(1f, c);
             log.Add("FIT " + name + ": speed over lifetime from the replay (x" + ((float)N(sp[sp.Count - 1], 1)).ToString("0.##") + " by the end of life) as Velocity over Lifetime's Speed Modifier");
         }
-        if (vf.ContainsKey("added") && vf["added"] != null)
+        bool hasAdded = vf.ContainsKey("added") && vf["added"] != null;
+        bool hasSpread = vf.ContainsKey("spread") && vf["spread"] != null;
+        if (hasAdded || hasSpread)
         {
-            var ad = L(vf["added"]);
-            int n = ad.Count;
+            var ad = hasAdded ? L(vf["added"]) : null;
+            var spr = hasSpread ? L(vf["spread"]) : null;
+            int n = hasAdded ? ad.Count : spr.Count;
+            if (hasAdded && hasSpread && spr.Count != n) hasSpread = false;
             if (n >= 3)
             {
                 var vel = new Vector3[n];
-                for (int i = 0; i < n; i++) vel[i] = P(Triple(ad[i])) * CmToM;
+                var wid = new Vector3[n];
+                for (int i = 0; i < n; i++)
+                {
+                    vel[i] = hasAdded ? P(Triple(ad[i])) * CmToM : Vector3.zero;
+                    wid[i] = hasSpread ? AbsVec(P(Triple(spr[i])) * CmToM) : Vector3.zero;
+                }
                 var cx = new AnimationCurve();
                 var cy = new AnimationCurve();
                 var cz = new AnimationCurve();
+                var hx = new AnimationCurve();
+                var hy = new AnimationCurve();
+                var hz = new AnimationCurve();
                 float step = 1f / (n - 1);
                 for (int i = 0; i < n; i++)
                 {
                     int lo = Mathf.Max(i - 1, 0), hi = Mathf.Min(i + 1, n - 1);
-                    Vector3 acc = (vel[hi] - vel[lo]) / ((hi - lo) * step * life);
-                    cx.AddKey(i * step, acc.x);
-                    cy.AddKey(i * step, acc.y);
-                    cz.AddKey(i * step, acc.z);
+                    float dt = (hi - lo) * step * life;
+                    Vector3 acc = (vel[hi] - vel[lo]) / dt;
+                    Vector3 sacc = (wid[hi] - wid[lo]) / dt;
+                    cx.AddKey(i * step, acc.x - sacc.x);
+                    cy.AddKey(i * step, acc.y - sacc.y);
+                    cz.AddKey(i * step, acc.z - sacc.z);
+                    hx.AddKey(i * step, acc.x + sacc.x);
+                    hy.AddKey(i * step, acc.y + sacc.y);
+                    hz.AddKey(i * step, acc.z + sacc.z);
                 }
-                for (int i = 0; i < n; i++) { cx.SmoothTangents(i, 0f); cy.SmoothTangents(i, 0f); cz.SmoothTangents(i, 0f); }
+                for (int i = 0; i < n; i++)
+                {
+                    cx.SmoothTangents(i, 0f); cy.SmoothTangents(i, 0f); cz.SmoothTangents(i, 0f);
+                    hx.SmoothTangents(i, 0f); hy.SmoothTangents(i, 0f); hz.SmoothTangents(i, 0f);
+                }
                 var f = ps.forceOverLifetime;
                 f.enabled = true;
                 f.space = ParticleSystemSimulationSpace.Local;
-                f.x = new ParticleSystem.MinMaxCurve(1f, cx);
-                f.y = new ParticleSystem.MinMaxCurve(1f, cy);
-                f.z = new ParticleSystem.MinMaxCurve(1f, cz);
-                log.Add("FIT " + name + ": gravity and other forces from the replay (the velocity every particle gains, " + vel[n - 1].ToString("0.##") + " m/s by the end of life) as Force over Lifetime");
+                if (hasSpread)
+                {
+                    f.x = new ParticleSystem.MinMaxCurve(1f, cx, hx);
+                    f.y = new ParticleSystem.MinMaxCurve(1f, cy, hy);
+                    f.z = new ParticleSystem.MinMaxCurve(1f, cz, hz);
+                    log.Add("FIT " + name + ": each particle's own random drift from the replay (up to " + wid[n - 1].ToString("0.##") + " m/s either way, found across " + n + " points of its life) as Force over Lifetime between two curves");
+                }
+                else
+                {
+                    f.x = new ParticleSystem.MinMaxCurve(1f, cx);
+                    f.y = new ParticleSystem.MinMaxCurve(1f, cy);
+                    f.z = new ParticleSystem.MinMaxCurve(1f, cz);
+                }
+                if (hasAdded) log.Add("FIT " + name + ": gravity and other forces from the replay (the velocity every particle gains, " + vel[n - 1].ToString("0.##") + " m/s by the end of life) as Force over Lifetime");
             }
         }
+    }
+
+    static Vector3 AbsVec(Vector3 v)
+    {
+        return new Vector3(Mathf.Abs(v.x), Mathf.Abs(v.y), Mathf.Abs(v.z));
     }
 
     static void BuildRotationFit(ParticleSystem ps, Dictionary<string, object> mod, string name)

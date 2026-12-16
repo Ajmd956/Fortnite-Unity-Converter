@@ -22,6 +22,13 @@ INITIAL_ATTRIBUTES = ("Position", "Velocity", "SpriteRotation", "MeshOrientation
 STREAM_POINTS = 16
 STREAM_MIN_PARTICLES = 8    # complete particles wanted behind a colour or Dynamic Parameter curve
 STREAM_MAX_SECONDS = 30.0   # the longest replay made only to read those curves
+PERSIST_WINDOW_SECONDS = 40.0
+PERSIST_LOOP_MIN_SECONDS = 8.0
+PERSIST_RATE_MIN = 20.0
+PERSIST_RATE_MAX = 60.0
+PERSIST_MOVE = 1e-3
+PERSIST_PERIOD_TOLERANCE = 0.01
+PERSIST_FLAT_POINTS = 16
 MOTION_FIT = True           # also follow each particle's velocity, rotation and ribbon width over its age, for the Particle System fit
 BINDINGS = (("ColorBinding", "Color"), ("DynamicMaterialBinding", "DynamicMaterialParameter"),
             ("DynamicMaterial1Binding", "DynamicMaterialParameter1"), ("DynamicMaterial2Binding", "DynamicMaterialParameter2"),
@@ -197,7 +204,7 @@ class Recorder:
                 second = ids.shape[0] > 1
                 for j in np.nonzero(ok)[0]:
                     key = (int(ids[0, j]), int(ids[1, j]) if second else 0)
-                    book.setdefault(key, []).append((float(norm[j]), a[:, j]))
+                    book.setdefault(key, []).append((float(norm[j]), a[:, j], float(age[j])))
         self.ages.append(norm[ok])
         self.colors.append(None if rows["Color"] is None else rows["Color"][:, ok])
         self.sizes.append(None if size is None else size[:, ok])
@@ -468,6 +475,26 @@ def grid_samples(book, grid, width):
     return np.stack(rows) if rows else None
 
 
+SPREAD_MIN_PARTICLES = 8
+SPREAD_MIN_SPEED = 1.0
+SPREAD_MIN_SHARE = 0.05
+
+
+def velocity_spread(cube, grid, factor, v0, added, life):
+    if cube.shape[0] < SPREAD_MIN_PARTICLES:
+        return None
+    residual = cube - factor[None, :, None] * v0[:, None, :] - added[None, :, :]
+    envelope = math.sqrt(3.0) * residual.std(axis=0)
+    top = float(np.abs(cube).max())
+    if float(envelope.max()) <= SPREAD_MIN_SPEED or float(envelope.max()) <= SPREAD_MIN_SHARE * top:
+        return None
+    integrate = getattr(np, "trapezoid", None) or np.trapz
+    real = life * integrate(residual, grid, axis=1)
+    modelled = life * integrate(envelope, grid, axis=0) / math.sqrt(3.0)
+    scale = np.clip(real.std(axis=0) / np.maximum(modelled, 1e-9), 0.0, 1.5)
+    return envelope * scale[None, :]
+
+
 def motion_fit(r):
     """How the particles moved and turned over their age, from what the replay recorded, as things a Unity Particle System has
     modules for. Each particle's velocity is v(a) = k(a) * v0 + A(a): k the speed factor (drag slows it), A a velocity added to every
@@ -502,6 +529,9 @@ def motion_fit(r):
             out["speed"] = [r4(f) for f in factor]
         if float(np.abs(added).max()) > 1.0:
             out["added"] = [[r4(c) for c in a] for a in added]
+        spread = velocity_spread(cube, grid, np.array(factor), v0, added, life)
+        if spread is not None:
+            out["spread"] = [[r4(c) for c in a] for a in spread]
         break
     for n, book in r.tracked.items():
         if "Rotation" in n:
@@ -682,7 +712,193 @@ def replay(exports, name, source, seconds):
     for em in emitters:
         em["streamSeconds"] = r4(seconds)
     extend_streams(exports, emitters, recorders, gated, seconds)
+    extend_persistent(exports, emitters, recorders, gated, seconds)
     return system, emitters, skipped
+
+
+def stream_is_motion(name):
+    return name.endswith("Velocity") or name.endswith("SpriteRotation") or name.endswith("RibbonWidth")
+
+
+def seconds_series(r, window):
+    grid = np.arange(0.0, window, DT)
+    out = {}
+    for name, book in r.tracked.items():
+        if stream_is_motion(name):
+            continue
+        rows = []
+        for samples in book.values():
+            if len(samples) < 2:
+                continue
+            samples = sorted(samples, key=lambda x: x[2])
+            ages = np.array([x[2] for x in samples])
+            if ages[-1] < window:
+                continue
+            vals = np.array([np.atleast_1d(x[1]) for x in samples], np.float64)
+            rows.append(np.stack([np.interp(grid, ages, vals[:, c]) for c in range(vals.shape[1])], axis=1))
+        if rows:
+            out[name] = np.stack(rows)
+    return grid, out
+
+
+def lag_error(sig, lag):
+    n = sig.shape[0]
+    m = n - int(math.ceil(lag)) - 1
+    if m < 4:
+        return float("inf")
+    base = np.arange(n, dtype=np.float64)
+    shifted = np.arange(m, dtype=np.float64) + lag
+    worst = 0.0
+    for c in range(sig.shape[1]):
+        worst = max(worst, float(np.abs(np.interp(shifted, base, sig[:, c]) - sig[:m, c]).max()))
+    return worst
+
+
+def find_period(sig):
+    n = sig.shape[0]
+    span = float(np.ptp(sig, axis=0).max())
+    tol = max(PERSIST_MOVE, PERSIST_PERIOD_TOLERANCE * span)
+    tail = sig[n // 2:]
+    if float(np.ptp(tail, axis=0).max()) <= tol:
+        return None
+    limit = tail.shape[0] // 3
+    errors = [(lag_error(tail, float(lag)), lag) for lag in range(2, limit)]
+    lag = next((float(l) for e, l in errors if e <= tol), None)
+    if lag is None:
+        for _, near in sorted(errors)[:5]:
+            for f in np.arange(near - 1.0, near + 1.0001, 0.05):
+                if f >= 2.0 and lag_error(tail, float(f)) <= tol:
+                    lag = float(f) if lag is None else min(lag, float(f))
+        if lag is None:
+            return None
+    m = n - int(math.ceil(lag)) - 1
+    base = np.arange(n, dtype=np.float64)
+    drift = np.zeros(m)
+    for c in range(sig.shape[1]):
+        drift = np.maximum(drift, np.abs(np.interp(np.arange(m, dtype=np.float64) + lag, base, sig[:, c]) - sig[:m, c]))
+    bad = np.nonzero(drift > tol)[0]
+    settle = int(bad[-1]) + 1 if len(bad) else 0
+    return {"lag": lag, "settle": settle, "tolerance": tol}
+
+
+def curve_rate(sig):
+    span = float(np.ptp(sig, axis=0).max())
+    tol = max(PERSIST_MOVE, PERSIST_PERIOD_TOLERANCE * span)
+    n = sig.shape[0]
+    base = np.arange(n, dtype=np.float64) * DT
+    rate = PERSIST_RATE_MIN
+    while rate < PERSIST_RATE_MAX:
+        at = np.linspace(0.0, base[-1], int(round(base[-1] * rate)) + 1)
+        worst = 0.0
+        for c in range(sig.shape[1]):
+            keys = np.interp(at, base, sig[:, c])
+            worst = max(worst, float(np.abs(np.interp(base, at, keys) - sig[:, c]).max()))
+        if worst <= tol:
+            return rate
+        rate += 5.0
+    return PERSIST_RATE_MAX
+
+
+def sample_streams(series, start, length, points):
+    out = {}
+    for name, cube in series.items():
+        n = cube.shape[1]
+        base = np.arange(n, dtype=np.float64)
+        at = start + np.linspace(0.0, length, points)
+        rows = np.stack([np.stack([np.interp(at, base, cube[p, :, c]) for c in range(cube.shape[2])], axis=1)
+                         for p in range(cube.shape[0])])
+        entry = {"width": int(rows.shape[2]), "particles": int(rows.shape[0]),
+                 "min": rows.min(axis=0).tolist(), "max": rows.max(axis=0).tolist(), "mean": rows.mean(axis=0).tolist()}
+        if float(np.ptp(rows.mean(axis=0), axis=0).max()) <= PERSIST_MOVE and float(np.ptp(rows, axis=1).max()) <= PERSIST_MOVE:
+            flat = rows.mean(axis=0).mean(axis=0)
+            entry = {"width": entry["width"], "particles": entry["particles"], "min": [flat.tolist()] * PERSIST_FLAT_POINTS,
+                     "max": [flat.tolist()] * PERSIST_FLAT_POINTS, "mean": [flat.tolist()] * PERSIST_FLAT_POINTS}
+        out[name] = entry
+    return out
+
+
+def modules_flat(em):
+    for p in em.get("colorCurve") or []:
+        if any(abs(p[k] - em["colorCurve"][0][k]) > 0.01 * max(1e-6, abs(em["colorCurve"][0][k]), 0.1) for k in ("r", "g", "b", "a")):
+            return False
+    for p in em.get("sizeCurve") or []:
+        if any(abs(p[k] - 1.0) > 0.01 for k in ("x", "y", "z") if k in p):
+            return False
+    return True
+
+
+def single_opening_burst(em):
+    bursts = em.get("bursts") or []
+    return len(bursts) == 1 and bursts[0]["time"] < BURST_WINDOW and not em.get("rate") and not em.get("loopPeriod")
+
+
+def extend_persistent(exports, emitters, recorders, gated, seconds):
+    need = []
+    for em in emitters:
+        r = recorders.get(em["name"])
+        if em["persistent"] and r is not None and r.tracked and persistent_moving(r):
+            need.append(em)
+    if not need:
+        return
+    window = PERSIST_WINDOW_SECONDS
+    print("playing %s again for %.0f seconds to read their moving curves over age" % (", ".join(em["name"] for em in need), window))
+    grouped = {}
+    for em in need:
+        key = tuple(gated.get(em["name"], []))
+        if key not in grouped:
+            _, grouped[key] = play(exports, {n: [1.0] for n in key}, window)
+        rec = grouped[key].get(em["name"])
+        if rec is None:
+            continue
+        grid, series = seconds_series(rec, window - 0.1)
+        if not series:
+            continue
+        stacked = np.concatenate([c.mean(axis=0) for c in series.values()], axis=1)
+        found = find_period(stacked)
+        usable = len(grid) * DT
+        if found and found["settle"] * DT <= 2.0 * found["lag"] * DT and modules_flat(em) and single_opening_burst(em):
+            lag = found["lag"]
+            start = math.ceil(found["settle"] / lag) * lag
+            cycles = max(1, int(math.ceil(PERSIST_LOOP_MIN_SECONDS / (lag * DT))))
+            while cycles > 1 and start + cycles * lag + 1 >= len(grid):
+                cycles -= 1
+            length = cycles * lag * DT
+            if start + cycles * lag + 1 < len(grid):
+                first = int(round(start))
+                one = stacked[first:first + int(round(cycles * lag)) + 1]
+                rate = curve_rate(one)
+                points = int(round(length * rate)) + 1
+                em["streams"] = dict(em["streams"], **sample_streams(series, start, cycles * lag, points))
+                for name in series:
+                    em["streams"][name]["rate"] = r4(rate)
+                em["persistLoop"] = {"period": r4(found["lag"] * DT), "periods": cycles, "seconds": r4(length),
+                                     "settle": r4(found["settle"] * DT)}
+                em["streamSeconds"] = r4(length)
+                em["incompleteStreams"] = []
+                continue
+        if found is None and float(np.ptp(stacked[len(grid) // 2:], axis=0).max()) <= PERSIST_MOVE:
+            continue
+        rate = curve_rate(stacked)
+        points = int(round((len(grid) - 1) * DT * rate)) + 1
+        em["streams"] = dict(em["streams"], **sample_streams(series, 0.0, len(grid) - 1, points))
+        for name in series:
+            em["streams"][name]["rate"] = r4(rate)
+        em["persistSeconds"] = r4((len(grid) - 1) * DT)
+        em["streamSeconds"] = r4((len(grid) - 1) * DT)
+        em["incompleteStreams"] = []
+
+
+def persistent_moving(r):
+    for name, book in r.tracked.items():
+        if stream_is_motion(name):
+            continue
+        for samples in book.values():
+            if len(samples) < 8:
+                continue
+            vals = np.array([x[1] for x in samples], np.float64)
+            if float(np.max(vals.max(axis=0) - vals.min(axis=0))) > PERSIST_MOVE:
+                return True
+    return False
 
 
 def extend_streams(exports, emitters, recorders, gated, seconds):

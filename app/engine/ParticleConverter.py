@@ -753,8 +753,18 @@ def scripted_emitter_spec(loader, system, em, seconds):
     life_min, life_max = em["lifetimeMin"], em["lifetimeMax"]
     if em["persistent"] or life_max <= 0:
         real_life = em["lifetimeMax"]
-        if 0 < real_life < PERSIST_LIFE:
-            # In Unreal these particles never die: the curves run over their lifetime, then hold. Unity needs a finite life, so it is made very long
+        loop_info = em.get("persistLoop")
+        if loop_info:
+            life_min = life_max = loop_info["seconds"]
+            hold_frac = None
+            duration = loop_info["seconds"]
+            one_shot = False
+            note("INFERRED", name + ": its particles never die in Unreal and its Dynamic Parameters repeat every " + str(loop_info["period"]) + " s after the first " + str(loop_info["settle"]) + " s, so Unity plays " + str(loop_info["periods"]) + " of those cycles (" + str(loop_info["seconds"]) + " s) and starts the particle again; the curves are read from the repeating part, so the first " + str(loop_info["settle"]) + " s of start-up is not reproduced")
+        elif 0 < real_life < PERSIST_LIFE and em.get("persistSeconds"):
+            life_min = life_max = PERSIST_LIFE
+            hold_frac = min(1.0, em["persistSeconds"] / PERSIST_LIFE)
+            note("APPROX", name + ": its particles never die in Unreal and their Dynamic Parameters keep changing without repeating; they are read over " + str(round(em["persistSeconds"], 1)) + " s of Unreal play and hold their last value after that in Unity")
+        elif 0 < real_life < PERSIST_LIFE:
             life_min = life_max = PERSIST_LIFE
             hold_frac = real_life / PERSIST_LIFE
             note("INFERRED", name + ": its particles never die in Unreal, so they live " + str(int(PERSIST_LIFE)) + " s in Unity; the curves run over Unreal's " + str(round(real_life, 3)) + " s and then hold")
@@ -789,6 +799,8 @@ def scripted_emitter_spec(loader, system, em, seconds):
         mods["scaleSpriteSize" if sprite else "scaleMeshSize"] = {"values": values}
     if em["colorCurve"]:
         mods["scaleColor"] = {"values": [{"R": v["r"], "G": v["g"], "B": v["b"], "A": v["a"]} for v in resample(em["colorCurve"], ("r", "g", "b", "a"), len(em["colorCurve"]))]}
+    if hold_frac and em.get("persistSeconds") and not em.get("persistLoop") and 0 < em["lifetimeMax"] < em["persistSeconds"]:
+        hold_emitter(mods, [], em["lifetimeMax"] / em["persistSeconds"])
     if "Velocity" in init:
         mods["velocity"] = span3(init["Velocity"])
         mods["velocityType"] = "Linear"
@@ -801,8 +813,8 @@ def scripted_emitter_spec(loader, system, em, seconds):
     if "MeshOrientation" in init and not sprite:
         mods["meshOrientation"] = span3(init["MeshOrientation"])
     motion = em.get("motion") or {}
-    if motion.get("speed") or motion.get("added"):
-        mods["velocityFit"] = {"speed": motion.get("speed"), "added": motion.get("added"), "life": motion.get("life") or life_max}
+    if motion.get("speed") or motion.get("added") or motion.get("spread"):
+        mods["velocityFit"] = {"speed": motion.get("speed"), "added": motion.get("added"), "spread": motion.get("spread"), "life": motion.get("life") or life_max}
     if motion.get("rotation") and sprite:
         mods["rotationFit"] = {"delta": motion["rotation"], "life": motion.get("life") or life_max}
     if motion.get("width"):
