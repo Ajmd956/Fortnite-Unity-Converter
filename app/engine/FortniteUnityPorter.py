@@ -278,6 +278,7 @@ class V:
 class Attrs:
     def __init__(self, base=None, thunks=None):
         self.base, self.thunks, self.vals = base, dict(thunks or {}), {}
+        self.node = None    # (node type, node name, graph name) of the node that built this value; only used for the log
 
     def get(self, tr, name):
         key = (tr.mode, name)
@@ -632,12 +633,20 @@ class Translator:
         self.fn_over = {}
         self.notes = []
         self.lp_uv = None
+        self.warn_calls = []    # every warn() call in order, repeats included, so a stage can be asked which warnings it raised
+        self.node_stack = []    # (type, name, graph) of the nodes being evaluated right now
+        self.vorigin = {}       # generated variable name -> the node it was made for (log only)
+        self.wpo_report = None
+        self.node_counts = {}   # node type -> [evaluated for the pixel stage, evaluated for the vertex stage]
+        self.fn_calls = {}      # material function name -> how many times it was called
+        self.local_reads = {}   # stage -> how many times a local-space position was read there
 
     @property
     def body(self):
         return self.bodies[self.mode]
 
     def warn(self, m):
+        self.warn_calls.append(m)
         if m not in self.warnings:
             self.warnings.append(m)
 
@@ -689,6 +698,8 @@ class Translator:
         self.n += 1
         name = "v%d" % self.n
         self.body.append("float%s %s = %s;" % ("" if w == 1 else w, name, e))
+        if self.node_stack:
+            self.vorigin[name] = self.node_stack[-1]
         return V(name, w)
 
     def object_scale_factor(self, prop_name="ObjectScaleRef", default_ref=0.0):
@@ -867,9 +878,19 @@ class Translator:
         self.note("LocalPosition driving a time-animated texture lookup is replaced by the mesh UV (spanning %g cm), so the pattern keeps its size when the model is scaled in Unity" % LOCAL_UV_SPAN)
         return self.tmp("float3(%s)" % ", ".join(c), 3)
 
+    def where(self):
+        """The node being evaluated and the stage, for log lines."""
+        if not self.node_stack:
+            return "%s stage" % self.mode
+        t, n, gn = self.node_stack[-1]
+        return "%s %s in %s, %s stage" % (t, n, gn, "vertex" if self.mode == "vs" else "pixel")
+
     def local_pos(self):
+        self.local_reads[self.mode] = self.local_reads.get(self.mode, 0) + 1
         if self.lp_uv is not None and self.mode == "ps":
+            self.note("local position read in the pixel stage as a UV surrogate (%s)" % self.where())
             return self.local_uv_surrogate()
+        self.note("local position read in the %s stage (%s): %s" % ("vertex" if self.mode == "vs" else "pixel", self.where(), "X is mirrored (LOCAL_X_FLIP)" if self.mode == "ps" and LOCAL_X_FLIP else "X is NOT mirrored"))
         if self.mode == "ps":
             if LOCAL_X_FLIP:
                 return self.tmp("float3(-IN.objPos.x, IN.objPos.z, IN.objPos.y) * 100.0", 3)
@@ -914,7 +935,12 @@ class Translator:
             else:
                 body = self.bodies[self.mode]
                 start = len(body)
-                v = self.evaluate(g, x, t, out, scope)
+                self.node_stack.append((t, name, g.name))
+                self.node_counts.setdefault(t, [0, 0])[1 if self.mode == "vs" else 0] += 1
+                try:
+                    v = self.evaluate(g, x, t, out, scope)
+                finally:
+                    self.node_stack.pop()
                 if ANNOTATE:
                     for i in range(start, len(body)):
                         line = body[i]
@@ -1067,6 +1093,7 @@ class Translator:
             self.warn("NOT CONVERTED: function %s has no usable graph and was replaced by 0" % inner((p.get("MaterialFunction") or {}).get("ObjectName", "?")))
             return self.const(0.0)
         fname, fg = f
+        self.fn_calls[fname] = self.fn_calls.get(fname, 0) + 1
         fo = self.function_output(fg, p.get("FunctionOutputs", []), out)
         if fo is None:
             return self.const(0.0)
@@ -1747,10 +1774,10 @@ class Translator:
             self.note("%s is the particle's %s, sent per particle by the converted prefab in Custom Data 2; it reads 0 when the material is not on a converted particle system" % (t, "age from 0 to 1" if t == "ParticleRelativeTime" else "random number from 0 to 1"))
             return self.tmp("PorterDP1(0.0, %s, %s, %s)" % (prop, "IN.pdp" if self.mode == "ps" else "v.texcoord2", "IN.pdp2" if self.mode == "ps" else "v.texcoord3"), 1)
         if t in ("ParticleSpeed", "ParticleRadius", "ParticleMotionBlurFade", "DeltaTime", "PerInstanceRandom", "PerInstanceFadeAmount", "DistanceCullFade"):
-            self.warn("stand-in 0: %s" % t)
+            self.warn("stand-in 0: %s (%s)" % (t, self.where()))
             return C(1.0 if t in ("PerInstanceFadeAmount", "ParticleMotionBlurFade", "DistanceCullFade") else 0.0)
         if t in ("ParticleSize", "ParticleDirection", "ParticleMacroUV"):
-            self.warn("stand-in: %s" % t)
+            self.warn("stand-in: %s (%s)" % (t, self.where()))
             return C((1.0, 1.0), 2) if t in ("ParticleSize", "ParticleMacroUV") else C((0.0, 0.0, 1.0), 3)
         if t == "ParticleSubUV":
             return self.uvs(0)
@@ -2117,16 +2144,16 @@ class Translator:
             self.warn("stand-in: runtime virtual texture %s is a neutral surface" % x.get("Name"))
             return vals[min(out, len(vals) - 1)]
         if t in ("ShellMeshNormalizedShellLayer", "ShellMeshShellLayerIndex", "CloudSampleAttribute"):
-            self.warn("stand-in 0: %s" % t)
+            self.warn("stand-in 0: %s (%s)" % (t, self.where()))
             return C(0.0)
         if t in ("ShellMeshShellCount", "SphericalParticleOpacity"):
-            self.warn("stand-in 1: %s" % t)
+            self.warn("stand-in 1: %s (%s)" % (t, self.where()))
             return C(1.0)
         if t in ("SamplePhysicsVectorField", "ShellMeshLocalShellOffset"):
-            self.warn("stand-in 0: %s" % t)
+            self.warn("stand-in 0: %s (%s)" % (t, self.where()))
             return C((0.0, 0.0, 0.0), 3)
         if t == "ParticleSpriteRotation":
-            self.warn("stand-in 0: ParticleSpriteRotation")
+            self.warn("stand-in 0: ParticleSpriteRotation (%s)" % self.where())
             return C((0.0, 0.0), 2)
         if t == "VolumetricAdvancedMaterialInput":
             return C((1.0, 1.0, 1.0), 3)
@@ -2213,7 +2240,9 @@ class Translator:
                 name = MAKE_PINS.get(pin)
                 if name and linked(ref):
                     th[name] = (lambda ref=ref, name=name: self.attr_value(self.input(g, ref, scope, self.attr_default(name)), name))
-            return V("", 0, at=Attrs(None, th))
+            a = Attrs(None, th)
+            a.node = (t, x.get("Name"), g.name)
+            return V("", 0, at=a)
         if t == "SetMaterialAttributes":
             ins = p.get("Inputs") or []
             base = self.attrs_of(self.input(g, ins[0], scope, None)) if ins else Attrs()
@@ -2223,7 +2252,9 @@ class Translator:
                 if linked(ref):
                     name = ATTR_OF_GUID.get(guid) or re.sub(r"\s", "", str(ref.get("InputName", guid)))
                     th[name] = (lambda ref=ref, name=name: self.attr_value(self.input(g, ref, scope, self.attr_default(name)), name))
-            return V("", 0, at=Attrs(base, th))
+            a = Attrs(base, th)
+            a.node = (t, x.get("Name"), g.name)
+            return V("", 0, at=a)
         if t == "GetMaterialAttributes":
             a = self.attrs_of(self.input(g, p.get("MaterialAttributes"), scope, None))
             if out == 0:
@@ -2247,7 +2278,9 @@ class Translator:
             if self.mode not in cell:
                 cell[self.mode] = self.mask(self.input(g, p.get("Alpha"), scope, self.const(0.0)), [0])
             return cell[self.mode]
-        return V("", 0, at=BlendAttrs(a, b, alpha, mode("PixelAttributeBlendType"), mode("VertexAttributeBlendType")))
+        ba = BlendAttrs(a, b, alpha, mode("PixelAttributeBlendType"), mode("VertexAttributeBlendType"))
+        ba.node = (t, x.get("Name"), g.name)
+        return V("", 0, at=ba)
 
     def attr_value(self, v, name):
         if isinstance(v.at, Attrs):
@@ -2888,6 +2921,160 @@ def find_two_sided(entry, asset, mp):
     return bool(r), ("nested material data" if r is not None else "no two-sided setting found in the material data")
 
 
+def describe_attr_source(a, name, depth=0):
+    """Where one attribute of a MaterialAttributes value comes from, read from the structure the converter itself built.
+    Returns (text, is_set): is_set is False when no node in the chain sets it, so the attribute stays at Unreal's default."""
+    if a is None or depth > 16:
+        return "(chain too long to follow)", False
+    nd = getattr(a, "node", None)
+    label = "%s %s [%s]" % nd if nd else "an attributes value with no node of its own"
+    if isinstance(a, BlendAttrs):
+        mode = a.vertex if name in VERTEX_ATTRS else a.pixel
+        if mode == "UseA":
+            t, s = describe_attr_source(a.a, name, depth + 1)
+            return "%s, vertex blend type UseA -> %s" % (label, t), s
+        if mode == "UseB":
+            t, s = describe_attr_source(a.b, name, depth + 1)
+            return "%s, vertex blend type UseB -> %s" % (label, t), s
+        ta, sa = describe_attr_source(a.a, name, depth + 1)
+        tb, sb = describe_attr_source(a.b, name, depth + 1)
+        return "%s, blended by its alpha: A { %s } and B { %s }" % (label, ta, tb), sa or sb
+    if name in a.thunks:
+        return "set by %s" % label, True
+    if a.base is not None:
+        return describe_attr_source(a.base, name, depth + 1)
+    return "not set by %s, so it stays at Unreal's default" % label, False
+
+
+WPO_TOKENS = (
+    (r"\b_Time\b", "time"),
+    (r"\bvcol\b", "vertex colour"),
+    (r"\buv0\b", "UV0"),
+    (r"\buv1\b", "UV1"),
+    (r"\bvnrm\b", "vertex normal"),
+    (r"\bvtan\b", "vertex tangent"),
+    (r"float4\(vpos", "world position of the vertex"),
+    (r"\bvpos\.xzy", "local (object) position of the vertex"),
+    (r"\bunity_ObjectToWorld\b", "object transform (position/rotation/scale)"),
+    (r"\b_WorldSpaceCameraPos\b", "camera position"),
+    (r"\bv\.texcoord[23]\b", "particle Dynamic Parameter streams"),
+    (r"\bPorterDP\d?\b", "particle Dynamic Parameters"),
+    (r"\bPorterParticleSize\b", "particle size"),
+)
+
+
+def wpo_trace(tr, g, wpo, vs_body, via_attrs, pin_ref, attrs, warn_from):
+    """What feeds World Position Offset, for the converter log. Everything here is read from the graph structure or from the
+    vertex-stage code the converter emitted; nothing is inferred. Returns a dict with a ready-to-print 'lines' list."""
+    expr = wpo.e
+    zero = wpo.const and re.sub(r"[\s]|0\.0|float3|[(),]", "", expr) == ""
+    defs = {}
+    for line in vs_body:
+        m = re.match(r"float\d? (v\d+) = (.*?);\s*(?://.*)?$", line)
+        if m:
+            defs[m.group(1)] = m.group(2)
+    reach, order, texts = set(), [], [expr]
+    stack = re.findall(r"\bv\d+\b", expr)
+    while stack:
+        n = stack.pop(0)
+        if n in reach or n not in defs:
+            continue
+        reach.add(n)
+        order.append(n)
+        texts.append(defs[n])
+        stack.extend(re.findall(r"\bv\d+\b", defs[n]))
+    text = "\n".join(texts)
+    # the graph side: is it set in Unreal, and by what
+    if via_attrs:
+        src_text, in_graph = describe_attr_source(attrs, "WorldPositionOffset")
+        graph_line = "graph: the material takes MaterialAttributes; WorldPositionOffset is %s" % src_text
+    elif linked(pin_ref):
+        x = g.by.get(g.key(pin_ref)) or {}
+        in_graph = True
+        graph_line = "graph: the WorldPositionOffset pin is linked to %s %s (output %s)" % (T(x) or "?", pin_ref.get("ExpressionName"), pin_ref.get("OutputIndex", 0) or 0)
+    else:
+        in_graph = False
+        graph_line = "graph: the WorldPositionOffset pin is not linked"
+    rep = {"inGraph": bool(in_graph), "converted": not zero, "graph": graph_line, "vertexLines": len(reach),
+           "expression": expr if len(expr) <= 300 else expr[:297] + "...", "reads": [], "textures": [], "parameters": [], "nodes": [], "warnings": []}
+    lines = []
+    if zero and not in_graph:
+        lines.append("World Position Offset: none, the graph does not set it")
+        lines.append(graph_line)
+    elif zero:
+        lines.append("World Position Offset: SET IN THE GRAPH BUT THE CONVERTED SHADER HAS NONE (constant zero)")
+        lines.append(graph_line)
+    else:
+        lines.append("World Position Offset: converted (%d vertex-stage variable(s) feed it)" % len(reach))
+        lines.append(graph_line)
+        for pat, label in WPO_TOKENS:
+            if re.search(pat, text) and label not in rep["reads"]:
+                rep["reads"].append(label)
+        tex_by_prop = {v["prop"]: os.path.basename(k).split(".")[0] for k, v in tr.textures.items()}
+        for m in re.finditer(r"tex2Dlod\((\w+),", text):
+            nm = tex_by_prop.get(m.group(1), m.group(1))
+            if nm not in rep["textures"]:
+                rep["textures"].append(nm)
+        for k in dict.fromkeys(re.findall(r"\b_[SVC]_\w+", text)):
+            pr = tr.props.get(k)
+            if pr:
+                d = pr["default"]
+                val = ("%g" % d) if pr["kind"] == "float" else "(" + ", ".join("%g" % round(c, 3) for c in d) + ")"
+                rep["parameters"].append("%s = %s" % (pr["label"], val))
+        seen_nodes = {}
+        for n in [None] + order:
+            o = tr.vorigin.get(n) if n else None
+            if o is None:
+                continue
+            seen_nodes[o] = seen_nodes.get(o, 0) + 1
+        rep["nodes"] = ["%s %s [%s]%s" % (o[0], o[1], o[2], (" x%d" % c) if c > 1 else "") for o, c in seen_nodes.items()]
+        lines.append("vertex stage reads: " + (", ".join(rep["reads"]) if rep["reads"] else "nothing but constants"))
+        if rep["textures"]:
+            lines.append("vertex stage texture reads (tex2Dlod): " + ", ".join(rep["textures"]))
+        if rep["parameters"]:
+            lines.append("vertex stage parameters: " + ", ".join(rep["parameters"][:12]) + (" ..." if len(rep["parameters"]) > 12 else ""))
+        if rep["nodes"]:
+            lines.append("built from nodes (closest to the output first): " + "; ".join(rep["nodes"][:14]) + (" ..." if len(rep["nodes"]) > 14 else ""))
+    for w in tr.warn_calls[warn_from:]:
+        if w not in rep["warnings"]:
+            rep["warnings"].append(w)
+    for w in rep["warnings"][:10]:
+        lines.append("raised while building the vertex stage: " + w)
+    if zero and in_graph:
+        lines.append("cause: see the warning(s) above" if rep["warnings"] else "cause: UNKNOWN, no warning was raised while building the vertex stage")
+    rep["lines"] = lines
+    return rep
+
+
+def graph_summary(tr):
+    """An inventory of what the graph conversion did, for the log: counts and names only, read from what the translator recorded."""
+    out = []
+    types = sorted(tr.node_counts.items(), key=lambda kv: (-sum(kv[1]), kv[0]))
+    ps_n = sum(v[0] for _, v in types)
+    vs_n = sum(v[1] for _, v in types)
+    out.append("evaluated %d node(s) for the pixel stage and %d for the vertex stage, %d node type(s): %s" % (
+        ps_n, vs_n, len(types), ", ".join("%s x%d" % (t, sum(v)) if not v[1] else "%s x%d (vertex %d)" % (t, sum(v), v[1]) for t, v in types[:30]) + (" ..." if len(types) > 30 else "")))
+    if tr.fn_calls:
+        fns = sorted(tr.fn_calls.items(), key=lambda kv: (-kv[1], kv[0]))
+        out.append("%d material function(s) called: %s" % (len(fns), ", ".join("%s x%d" % kv for kv in fns[:30]) + (" ..." if len(fns) > 30 else "")))
+    else:
+        out.append("no material functions called")
+    if tr.switch_seen:
+        parts = []
+        for k, (d, v) in sorted(tr.switch_seen.items()):
+            parts.append("%s=%s%s" % (k, "on" if v else "off", "" if v == d else " (graph default %s, changed by the material instance)" % ("on" if d else "off")))
+        out.append("%d static switch(es) read: %s" % (len(parts), ", ".join(parts[:40]) + (" ..." if len(parts) > 40 else "")))
+    else:
+        out.append("no static switches read")
+    gaps = [w for w in tr.warnings if "stand-in" in w or "NOT CONVERTED" in w or "unsupported" in w.lower() or "APPROXIMATED" in w]
+    out.append("%d warning(s) about parts that were replaced or approximated%s" % (len(gaps), " (listed under warnings)" if gaps else ""))
+    scal = sum(1 for v in tr.props.values() if v["kind"] == "float")
+    out.append("parameters exposed: %d scalar, %d vector; textures: %d; generated helper functions: %d" % (scal, len(tr.props) - scal, len(tr.textures), len(tr.customs)))
+    out.append("generated code: %d pixel-stage line(s), %d vertex-stage line(s); local-space position reads: %s" % (
+        len(tr.bodies["ps"]), len(tr.bodies["vs"]), ", ".join("%s %d" % (("vertex" if k == "vs" else "pixel"), n) for k, n in sorted(tr.local_reads.items())) or "none"))
+    return out
+
+
 def build(src, entry, name, graph_path, blend=None, two_sided=None):
     g = src.graph(graph_path, os.path.basename(graph_path))
     if g is None:
@@ -2916,9 +3103,11 @@ def build(src, entry, name, graph_path, blend=None, two_sided=None):
     ps_body = list(tr.bodies["ps"])
     tr.bodies["ps"] = []
     tr.mode = "vs"
+    warn_from = len(tr.warn_calls)
     wpo = get("WorldPositionOffset")
     vs_body = list(tr.bodies["vs"])
     has_wpo = not (wpo.const and wpo.e.replace(" ", "").replace("0.0,", "").replace("0.0", "").replace("float3()", "") in ("", "float3()"))
+    tr.wpo_report = wpo_trace(tr, g, wpo, vs_body, use_attrs, pin_attr("WorldPositionOffset"), attrs if use_attrs else None, warn_from)
     tr.mode = "ps"
     tr.bodies["ps"] = ps_body
 
@@ -2995,6 +3184,12 @@ def build(src, entry, name, graph_path, blend=None, two_sided=None):
     # vertex animation on particles has to be scaled by the particle's size in the shader: Unity hands particle vertices over already
     # in world space, so the object's scale always reads 1
     wpo_particle = has_wpo and "pstreams" in tr.uses
+    if tr.wpo_report is not None:
+        if wpo_particle:
+            tr.wpo_report["scaledByParticleSize"] = True
+            tr.wpo_report["lines"].append("in the shader the offset is multiplied by the particle's size relative to the middle of the size range (Unity hands particle vertices over in world space)")
+        for _l in tr.wpo_report["lines"]:
+            tr.notes.append("WPO: " + _l)
     if wpo_particle:
         o.append('        [HideInInspector] _PorterSizeRef ("Particle Size Reference", Vector) = (0, 0, 0, 0)')
         o.append('        [HideInInspector] _PorterSizeSlot ("Particle Size Slot", Float) = -1')
@@ -3751,6 +3946,7 @@ def convert_fallback(src, entry, material, name, out):
     print("shader name: %s (from %s)" % (shader_name, source))
     print("no editor graph for this material: building the approximate fallback shader")
     text, tr = build_fallback(entry, shader_name)
+    tr.notes.append("WPO: not looked at, the approximate fallback shader is built without the material graph, so any World Position Offset the material has is not converted")
     for w in lint_shader(text):
         tr.warn(w)
     folder_shown = os.path.abspath(os.path.join(out, shader_name))
@@ -3793,7 +3989,7 @@ def convert_fallback(src, entry, material, name, out):
     for l in tex_lines:
         print(l)
     manifest = {"shader": shader_name, "approximate": True, "textureSources": [], "textures": {v["prop"]: v["path"] for v in tr.textures.values()},
-                "textureInfo": tex_info, "textureList": tex_list, "params": tr.props, "warnings": tr.warnings, "notes": tr.notes}
+                "textureInfo": tex_info, "textureList": tex_list, "params": tr.props, "warnings": tr.warnings, "notes": tr.notes, "worldPositionOffset": None}
     with open(os.path.join(folder, shader_name + ".textures.json"), "w", encoding="utf-8") as fh:
         json.dump(manifest, fh, indent=2)
     print("wrote %s.shader (%d textures, %d warnings)" % (shader_name, len(tr.textures), len(tr.warnings)))
@@ -3844,6 +4040,8 @@ def convert(src, material=None, graph=None, entry_file=None, name=None, out=".",
     print("shader name: %s (from %s)" % (shader_name, source))
     print("  candidates: " + ", ".join("%s=%r" % (l, v) for l, v in candidates))
     text, tr = build(src, entry, shader_name, gp, blend=blend)
+    for _l in graph_summary(tr):
+        tr.notes.append("GRAPH: " + _l)
     try:
         src.prefetch_textures([v["path"] for v in tr.textures.values()])
     except Exception:
@@ -3965,7 +4163,7 @@ def convert(src, material=None, graph=None, entry_file=None, name=None, out=".",
     for l in tex_lines:
         print(l)
     manifest = {"shader": shader_name, "textureSources": tr.tex_trace, "textures": {v["prop"]: v["path"] for v in tr.textures.values()},
-                "textureInfo": tex_info, "textureList": tex_list, "params": tr.props, "warnings": tr.warnings, "notes": tr.notes}
+                "textureInfo": tex_info, "textureList": tex_list, "params": tr.props, "warnings": tr.warnings, "notes": tr.notes, "worldPositionOffset": tr.wpo_report}
     with open(os.path.join(folder, shader_name + ".textures.json"), "w", encoding="utf-8") as fh:
         json.dump(manifest, fh, indent=2)
     print("wrote %s.shader (%d textures, %d warnings)" % (shader_name, len(tr.textures), len(tr.warnings)))
