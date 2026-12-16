@@ -93,6 +93,90 @@ def parameter_values(store, limit=120):
     return out
 
 
+COLOUR_PEAK_CAP = 16.0      # PorterPropBuilder.cs StreamColourPeakCap: a colour key whose largest channel is above this is scaled down, hue kept
+CURVE_KEYS = 8              # NiagaraPorter.CURVE_POINTS: a Unity gradient holds at most 8 colour keys
+
+
+def emitter_path(name, system, spec):
+    """How an emitter was made, in the words the log uses, and its exactness tier."""
+    if name in set(getattr(system, "approximate", []) or []):
+        return "stateless", "stateless emitter: its module settings worked out, Unreal's random draws not reproduced"
+    if spec.get("placeholder"):
+        return "gpu-placeholder", "GPU emitter, compute shader only: stand-in built from what the asset stores (motion, size and lifetime guessed)"
+    zeros = dict(getattr(system, "gpu", []) or [])
+    if name in zeros:
+        asked = zeros[name]
+        return "gpu-cpu-script", "GPU emitter run from its CPU spawn/update scripts (Unreal runs the compute shader)" + \
+            ("; GPU-only calls that answered zero: " + ", ".join(asked[:6]) if asked else "; no GPU-only call was needed")
+    return "scripted", "CPU emitter: its scripts replayed in the converter's VM, then fitted to Particle System modules"
+
+
+def colour_peak(spec):
+    """Largest colour channel the Unity colour keys will hold before the cap, and where it comes from (start colour x curve or stream)."""
+    mods = spec.get("modules") or {}
+    start = [1.0, 1.0, 1.0]
+    c = mods.get("color")
+    if isinstance(c, dict) and isinstance(c.get("min"), dict) and isinstance(c.get("max"), dict):
+        lo, hi = c["min"], c["max"]
+        start = [(float(lo.get(k, 1.0)) + float(hi.get(k, 1.0))) * 0.5 for k in ("R", "G", "B")]
+    peak, where = 0.0, ""
+    for rs in spec.get("renderers") or []:
+        keys = ((rs.get("streams") or {}).get("color")) or None
+        if keys:
+            p = max(max(k["r"], k["g"], k["b"]) for k in keys)
+            if p > peak:
+                peak, where = p, "colour attribute " + str(rs.get("colorAttr"))
+    if not where:
+        vals = (mods.get("scaleColor") or {}).get("values") or []
+        for v in vals:
+            p = max(start[0] * float(v.get("R", 1.0)), start[1] * float(v.get("G", 1.0)), start[2] * float(v.get("B", 1.0)))
+            if p > peak:
+                peak, where = p, "start colour x colour curve"
+    return peak, where
+
+
+def loss_report(system, summaries, emitters):
+    """Where each emitter's Unity version stops following Unreal, as report lines [(emitter, path tier, text)]. Reads the spec only."""
+    by_name = {s["name"]: s for s in summaries}
+    lines = []
+    for spec in emitters:
+        name = spec["name"]
+        tier, how = emitter_path(name, system, spec)
+        lines.append((name, tier, "path: " + how))
+        em = by_name.get(name) or {}
+        if tier in ("scripted", "gpu-cpu-script"):
+            ranged = [k for k, r in sorted((em.get("initial") or {}).items())
+                      if any(abs(a - b) > 1e-6 for a, b in zip(r["min"], r["max"]))]
+            if ranged:
+                lines.append((name, tier, "born values kept only as min/max ranges, Unity draws each independently, so links between one particle's values (e.g. position and velocity) are lost: " + ", ".join(ranged)))
+            if em.get("colorCurve"):
+                lines.append((name, tier, "colour over life is the average of all particles on %d keys (a Unity gradient holds at most %d)" % (len(em["colorCurve"]), CURVE_KEYS)))
+            if em.get("sizeCurve") and not em.get("sizeSpread"):
+                lines.append((name, tier, "size over life is the average of all particles (no per-particle size shape was separable)"))
+            if em.get("motion"):
+                lines.append((name, tier, "velocity and rotation over life are fitted (speed factor and a force common to all particles), not replayed per particle"))
+        if tier == "stateless":
+            lines.append((name, tier, "particles are drawn from the same ranges and curves as Unreal but not the same random numbers, so individual particles differ"))
+        peak, where = colour_peak(spec)
+        if peak > COLOUR_PEAK_CAP:
+            lines.append((name, tier, "colour peak %.3g (%s) is above the cap of %g and is scaled down with its hue kept in Unity" % (peak, where, COLOUR_PEAK_CAP)))
+    return lines
+
+
+def diag_losses(system, summaries, emitters):
+    lines = loss_report(system, summaries, emitters)
+    diag("==== where Unity differs from Unreal, per emitter ====")
+    tiers = {}
+    for name, tier, text in lines:
+        diag(name + ": " + text)
+        tiers.setdefault(name, tier)
+    counts = {}
+    for t in tiers.values():
+        counts[t] = counts.get(t, 0) + 1
+    diag("emitters by path: " + (", ".join("%d %s" % (n, t) for t, n in sorted(counts.items())) or "none"))
+    return lines
+
+
 def diagnose(path, loader, system, summaries, skipped, emitters, seconds):
     """Everything behind the particle values, for the log. Reports only, changes nothing."""
     diag("==== particle diagnostics ====")
@@ -159,6 +243,7 @@ def diagnose(path, loader, system, summaries, skipped, emitters, seconds):
             diag(em["name"] + ": sent to Unity " + key + " = " + brief(value, 200))
         for r in em.get("renderers", []):
             diag(em["name"] + ": sent to Unity renderer " + brief({k: v for k, v in r.items() if k != "streams"}, 400))
+    diag_losses(system, summaries, emitters)
 
 
 HONOR_RENDERER_VISIBILITY = True    # False draws renderers that Unreal only shows to tagged views
