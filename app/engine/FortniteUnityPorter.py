@@ -637,6 +637,9 @@ class Translator:
         self.node_stack = []    # (type, name, graph) of the nodes being evaluated right now
         self.vorigin = {}       # generated variable name -> the node it was made for (log only)
         self.wpo_report = None
+        self.node_counts = {}   # node type -> [evaluated for the pixel stage, evaluated for the vertex stage]
+        self.fn_calls = {}      # material function name -> how many times it was called
+        self.local_reads = {}   # stage -> how many times a local-space position was read there
 
     @property
     def body(self):
@@ -875,9 +878,19 @@ class Translator:
         self.note("LocalPosition driving a time-animated texture lookup is replaced by the mesh UV (spanning %g cm), so the pattern keeps its size when the model is scaled in Unity" % LOCAL_UV_SPAN)
         return self.tmp("float3(%s)" % ", ".join(c), 3)
 
+    def where(self):
+        """The node being evaluated and the stage, for log lines."""
+        if not self.node_stack:
+            return "%s stage" % self.mode
+        t, n, gn = self.node_stack[-1]
+        return "%s %s in %s, %s stage" % (t, n, gn, "vertex" if self.mode == "vs" else "pixel")
+
     def local_pos(self):
+        self.local_reads[self.mode] = self.local_reads.get(self.mode, 0) + 1
         if self.lp_uv is not None and self.mode == "ps":
+            self.note("local position read in the pixel stage as a UV surrogate (%s)" % self.where())
             return self.local_uv_surrogate()
+        self.note("local position read in the %s stage (%s): %s" % ("vertex" if self.mode == "vs" else "pixel", self.where(), "X is mirrored (LOCAL_X_FLIP)" if self.mode == "ps" and LOCAL_X_FLIP else "X is NOT mirrored"))
         if self.mode == "ps":
             if LOCAL_X_FLIP:
                 return self.tmp("float3(-IN.objPos.x, IN.objPos.z, IN.objPos.y) * 100.0", 3)
@@ -923,6 +936,7 @@ class Translator:
                 body = self.bodies[self.mode]
                 start = len(body)
                 self.node_stack.append((t, name, g.name))
+                self.node_counts.setdefault(t, [0, 0])[1 if self.mode == "vs" else 0] += 1
                 try:
                     v = self.evaluate(g, x, t, out, scope)
                 finally:
@@ -1079,6 +1093,7 @@ class Translator:
             self.warn("NOT CONVERTED: function %s has no usable graph and was replaced by 0" % inner((p.get("MaterialFunction") or {}).get("ObjectName", "?")))
             return self.const(0.0)
         fname, fg = f
+        self.fn_calls[fname] = self.fn_calls.get(fname, 0) + 1
         fo = self.function_output(fg, p.get("FunctionOutputs", []), out)
         if fo is None:
             return self.const(0.0)
@@ -1759,10 +1774,10 @@ class Translator:
             self.note("%s is the particle's %s, sent per particle by the converted prefab in Custom Data 2; it reads 0 when the material is not on a converted particle system" % (t, "age from 0 to 1" if t == "ParticleRelativeTime" else "random number from 0 to 1"))
             return self.tmp("PorterDP1(0.0, %s, %s, %s)" % (prop, "IN.pdp" if self.mode == "ps" else "v.texcoord2", "IN.pdp2" if self.mode == "ps" else "v.texcoord3"), 1)
         if t in ("ParticleSpeed", "ParticleRadius", "ParticleMotionBlurFade", "DeltaTime", "PerInstanceRandom", "PerInstanceFadeAmount", "DistanceCullFade"):
-            self.warn("stand-in 0: %s" % t)
+            self.warn("stand-in 0: %s (%s)" % (t, self.where()))
             return C(1.0 if t in ("PerInstanceFadeAmount", "ParticleMotionBlurFade", "DistanceCullFade") else 0.0)
         if t in ("ParticleSize", "ParticleDirection", "ParticleMacroUV"):
-            self.warn("stand-in: %s" % t)
+            self.warn("stand-in: %s (%s)" % (t, self.where()))
             return C((1.0, 1.0), 2) if t in ("ParticleSize", "ParticleMacroUV") else C((0.0, 0.0, 1.0), 3)
         if t == "ParticleSubUV":
             return self.uvs(0)
@@ -2129,16 +2144,16 @@ class Translator:
             self.warn("stand-in: runtime virtual texture %s is a neutral surface" % x.get("Name"))
             return vals[min(out, len(vals) - 1)]
         if t in ("ShellMeshNormalizedShellLayer", "ShellMeshShellLayerIndex", "CloudSampleAttribute"):
-            self.warn("stand-in 0: %s" % t)
+            self.warn("stand-in 0: %s (%s)" % (t, self.where()))
             return C(0.0)
         if t in ("ShellMeshShellCount", "SphericalParticleOpacity"):
-            self.warn("stand-in 1: %s" % t)
+            self.warn("stand-in 1: %s (%s)" % (t, self.where()))
             return C(1.0)
         if t in ("SamplePhysicsVectorField", "ShellMeshLocalShellOffset"):
-            self.warn("stand-in 0: %s" % t)
+            self.warn("stand-in 0: %s (%s)" % (t, self.where()))
             return C((0.0, 0.0, 0.0), 3)
         if t == "ParticleSpriteRotation":
-            self.warn("stand-in 0: ParticleSpriteRotation")
+            self.warn("stand-in 0: ParticleSpriteRotation (%s)" % self.where())
             return C((0.0, 0.0), 2)
         if t == "VolumetricAdvancedMaterialInput":
             return C((1.0, 1.0, 1.0), 3)
@@ -3029,6 +3044,35 @@ def wpo_trace(tr, g, wpo, vs_body, via_attrs, pin_ref, attrs, warn_from):
         lines.append("cause: see the warning(s) above" if rep["warnings"] else "cause: UNKNOWN, no warning was raised while building the vertex stage")
     rep["lines"] = lines
     return rep
+
+
+def graph_summary(tr):
+    """An inventory of what the graph conversion did, for the log: counts and names only, read from what the translator recorded."""
+    out = []
+    types = sorted(tr.node_counts.items(), key=lambda kv: (-sum(kv[1]), kv[0]))
+    ps_n = sum(v[0] for _, v in types)
+    vs_n = sum(v[1] for _, v in types)
+    out.append("evaluated %d node(s) for the pixel stage and %d for the vertex stage, %d node type(s): %s" % (
+        ps_n, vs_n, len(types), ", ".join("%s x%d" % (t, sum(v)) if not v[1] else "%s x%d (vertex %d)" % (t, sum(v), v[1]) for t, v in types[:30]) + (" ..." if len(types) > 30 else "")))
+    if tr.fn_calls:
+        fns = sorted(tr.fn_calls.items(), key=lambda kv: (-kv[1], kv[0]))
+        out.append("%d material function(s) called: %s" % (len(fns), ", ".join("%s x%d" % kv for kv in fns[:30]) + (" ..." if len(fns) > 30 else "")))
+    else:
+        out.append("no material functions called")
+    if tr.switch_seen:
+        parts = []
+        for k, (d, v) in sorted(tr.switch_seen.items()):
+            parts.append("%s=%s%s" % (k, "on" if v else "off", "" if v == d else " (graph default %s, changed by the material instance)" % ("on" if d else "off")))
+        out.append("%d static switch(es) read: %s" % (len(parts), ", ".join(parts[:40]) + (" ..." if len(parts) > 40 else "")))
+    else:
+        out.append("no static switches read")
+    gaps = [w for w in tr.warnings if "stand-in" in w or "NOT CONVERTED" in w or "unsupported" in w.lower() or "APPROXIMATED" in w]
+    out.append("%d warning(s) about parts that were replaced or approximated%s" % (len(gaps), " (listed under warnings)" if gaps else ""))
+    scal = sum(1 for v in tr.props.values() if v["kind"] == "float")
+    out.append("parameters exposed: %d scalar, %d vector; textures: %d; generated helper functions: %d" % (scal, len(tr.props) - scal, len(tr.textures), len(tr.customs)))
+    out.append("generated code: %d pixel-stage line(s), %d vertex-stage line(s); local-space position reads: %s" % (
+        len(tr.bodies["ps"]), len(tr.bodies["vs"]), ", ".join("%s %d" % (("vertex" if k == "vs" else "pixel"), n) for k, n in sorted(tr.local_reads.items())) or "none"))
+    return out
 
 
 def build(src, entry, name, graph_path, blend=None, two_sided=None):
@@ -3996,6 +4040,8 @@ def convert(src, material=None, graph=None, entry_file=None, name=None, out=".",
     print("shader name: %s (from %s)" % (shader_name, source))
     print("  candidates: " + ", ".join("%s=%r" % (l, v) for l, v in candidates))
     text, tr = build(src, entry, shader_name, gp, blend=blend)
+    for _l in graph_summary(tr):
+        tr.notes.append("GRAPH: " + _l)
     try:
         src.prefetch_textures([v["path"] for v in tr.textures.values()])
     except Exception:
