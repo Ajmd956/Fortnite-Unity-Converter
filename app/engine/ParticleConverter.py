@@ -251,6 +251,7 @@ def renderer_spec(folder, emname, rtype_name, rp, show_tagged=False):
             "meshes": all_meshes,
             "meshRotation": rot(mesh.get("Rotation")),
             "meshScale": vec(mesh.get("Scale"), (1, 1, 1)),
+            "meshIndexAttr": NiagaraPorter.binding_name(rp, "MeshIndexBinding", "MeshIndex"),
             "materials": mats,
             "materialSlots": [sl.get("slot") for sl in slots],
             "facing": str(rp.get("FacingMode", "ENiagaraMeshFacingMode::Default")).split("::")[-1],
@@ -731,6 +732,12 @@ def scripted_emitter_spec(loader, system, em, seconds):
             if rs.get("hidden"):
                 continue
             rs["srcIndex"] = src_index
+            if rs["type"] == "Mesh" and len(rs.get("meshes") or []) > 1:
+                # Unreal draws a mesh by the particle's mesh index; with no such attribute every particle is index 0
+                have = getattr(getattr(emitter, "layout", None), "vars", None)
+                if have is not None and rs.get("meshIndexAttr") not in have:
+                    note("INFERRED", name + ": the renderer lists " + str(len(rs["meshes"])) + " meshes but the emitter has no " + str(rs.get("meshIndexAttr")) + " attribute, so every particle uses the first mesh (" + str(rs["mesh"]) + ") as in Unreal")
+                    rs["meshes"] = [rs["mesh"]]
             if rs["type"] in ("Mesh", "Sprite", "Decal"):
                 rs["streams"] = stream_spec(name, em, rs)
             elif rs["type"] == "Light":

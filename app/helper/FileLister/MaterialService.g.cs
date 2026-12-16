@@ -480,7 +480,7 @@ public sealed class MaterialService
     }
 
     /// <summary>Bumped when what a cached texture file holds changes.</summary>
-    const int TextureCacheVersion = 2;
+    const int TextureCacheVersion = 3;      // 3: texture arrays hold every slice, stacked
 
     /// <summary>
     /// Textures made here, not in the game (a LEGO figure's colour grids, an effect's exposed curve):
@@ -576,9 +576,12 @@ public sealed class MaterialService
         {
             var tLoad = sw.Elapsed.TotalMilliseconds;
             CTexture? decoded;
+            var slices = 1;
             try
             {
-                decoded = cap > 0 ? TextureDecoder.Decode(tex, cap, TextureOptions) : tex.Decode(TextureOptions);
+                // Decode() gives a texture array's slice 0 only (volumes and cubes come stacked, arrays don't)
+                if (tex is UTexture2DArray array) (decoded, slices) = DecodeArrayStack(array, cap);
+                else decoded = cap > 0 ? TextureDecoder.Decode(tex, cap, TextureOptions) : tex.Decode(TextureOptions);
             }
             catch (Exception e) when (e is not OperationCanceledException)
             {
@@ -600,7 +603,8 @@ public sealed class MaterialService
                 UTexture2DArray => "array",
                 _ => "2d",
             };
-            var depth = kind is "volume" or "array" && ct.Width > 0 ? Math.Max(1, ct.Height / ct.Width) : 1;
+            // an array's slices needn't be square (the lightning ones are strips), so its count is the real one
+            var depth = kind == "array" ? slices : kind == "volume" && ct.Width > 0 ? Math.Max(1, ct.Height / ct.Width) : 1;
             var result = new TextureFile
             {
                 File = file, Srgb = tex.SRGB, Width = ct.Width, Height = ct.Height, FullWidth = full, Kind = kind, Depth = depth,
@@ -611,6 +615,26 @@ public sealed class MaterialService
             return result;
         }
         finally { encoders.Release(); }
+    }
+
+    /// <summary>
+    /// A texture array as one image, its slices stacked top to bottom (slice 0 on top, what the shader
+    /// converter expects of a volume or array), and how many slices it holds. When the slices can't
+    /// be stacked (missing data, different sizes) it is slice 0 and a count of 1.
+    /// </summary>
+    static (CTexture? Image, int Slices) DecodeArrayStack(UTexture2DArray array, int cap)
+    {
+        var mip = cap > 0 ? array.GetMipIndexByMaxSize(cap) : array.GetFirstMipIndex();
+        var all = array.DecodeTextureArray(mip, TextureOptions);
+        var slices = all?.Where(s => s?.Data is { Length: > 0 }).ToArray();
+        if (slices is not { Length: > 0 }) return (null, 1);
+        var first = slices[0];
+        if (slices.Length == 1 || slices.Any(s => s.Width != first.Width || s.Height != first.Height
+                                                  || s.PixelFormat != first.PixelFormat || s.Data.Length != first.Data.Length))
+            return (first, 1);
+        var data = new byte[first.Data.Length * slices.Length];
+        for (var i = 0; i < slices.Length; i++) Buffer.BlockCopy(slices[i].Data, 0, data, i * first.Data.Length, first.Data.Length);
+        return (new CTexture(first.Width, first.Height * slices.Length, first.PixelFormat, data), slices.Length);
     }
 
     /// <summary>The largest mip (not above cap, when there is one) whose data can be read, decoded; null when none can.</summary>
