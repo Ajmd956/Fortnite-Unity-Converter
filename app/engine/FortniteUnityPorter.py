@@ -2516,7 +2516,7 @@ struct appdata_porter
 float PorterParticleSize(appdata_porter v)
 {
     if (_PorterParticleStreams < 0.5 || _PorterSizeRef.w < 0.5) return 1.0;
-    float now = length(mul(unity_ObjectToWorld, float4(v.vertex.xyz, 1.0)).xyz - v.texcoord3.yzw);
+    float now = length(v.vertex.xyz - v.texcoord3.yzw);
     float3 grow = float3(1.0, 1.0, 1.0);
     if (_PorterSizeSlot > 7.5) grow = PorterSizeCurve(PorterCurveTime(v.texcoord2)).xyz;
     float born = _PorterSizeRef.w < 1.5 ? length(v.texcoord4.xyz * _PorterSizeRef.xyz * grow) : 0.5 * length(_PorterSizeRef.xy * grow.xy);
@@ -3188,6 +3188,7 @@ def build(src, entry, name, graph_path, blend=None, two_sided=None):
         if wpo_particle:
             tr.wpo_report["scaledByParticleSize"] = True
             tr.wpo_report["lines"].append("in the shader the offset is multiplied by the particle's size relative to the middle of the size range (Unity hands particle vertices over in world space)")
+            tr.wpo_report["lines"].append("particle world position is used as-is, so a world-position offset is not transformed by the object matrix a second time")
         for _l in tr.wpo_report["lines"]:
             tr.notes.append("WPO: " + _l)
     if wpo_particle:
@@ -3420,11 +3421,30 @@ def build(src, entry, name, graph_path, blend=None, two_sided=None):
         for l in vs_body:
             if sun_cap:
                 l = l.replace("float3(unity_ObjectToWorld._m03, unity_ObjectToWorld._m23, unity_ObjectToWorld._m13) * 100.0", "float3(0.0, 0.0, 0.0)")
+            if wpo_particle:
+                # Position is already world space once custom streams are on. Running it through the object
+                # matrix again makes RotateAboutAxis orbit the whole map when the system is not at the origin.
+                l = l.replace(
+                    "mul(unity_ObjectToWorld, float4(vpos, 1.0)).xzy * 100.0",
+                    "lerp(mul(unity_ObjectToWorld, float4(vpos, 1.0)).xzy, vpos.xzy, _PorterParticleStreams) * 100.0",
+                )
+                l = l.replace(
+                    "mul(unity_ObjectToWorld, float4(vpos, 1.0)).xyz",
+                    "lerp(mul(unity_ObjectToWorld, float4(vpos, 1.0)).xyz, vpos, _PorterParticleStreams)",
+                )
+                l = l.replace(
+                    "float3(unity_ObjectToWorld._m03, unity_ObjectToWorld._m23, unity_ObjectToWorld._m13) * 100.0",
+                    "lerp(float3(unity_ObjectToWorld._m03, unity_ObjectToWorld._m23, unity_ObjectToWorld._m13), float3(v.texcoord3.y, v.texcoord3.w, v.texcoord3.z), _PorterParticleStreams) * 100.0",
+                )
             o.append("            " + l.replace("(float3x3)unity_ObjectToWorld", "wpoMat"))
         if wpo_particle:
             o.append("            float porterSize = lerp(1.0, PorterParticleSize(v), _PorterWpoScale);")
         o.append("            float3 wpoUE = %s;" % tr.fit(wpo, 3).e)
-        o.append("            v.vertex.xyz += mul((float3x3)unity_WorldToObject, wpoUE.xzy * 0.01) * lerp(1.0, (wpoLen.x + wpoLen.y + wpoLen.z) / 3.0, _PorterWpoScale)%s;" % (" * porterSize" if wpo_particle else ""))
+        if wpo_particle:
+            o.append("            float3 wpoMeters = wpoUE.xzy * 0.01;")
+            o.append("            v.vertex.xyz += lerp(mul((float3x3)unity_WorldToObject, wpoMeters), wpoMeters, _PorterParticleStreams) * lerp(1.0, (wpoLen.x + wpoLen.y + wpoLen.z) / 3.0, _PorterWpoScale) * porterSize;")
+        else:
+            o.append("            v.vertex.xyz += mul((float3x3)unity_WorldToObject, wpoUE.xzy * 0.01) * lerp(1.0, (wpoLen.x + wpoLen.y + wpoLen.z) / 3.0, _PorterWpoScale);")
     o.append("        }")
     o.append("")
     if unlit:
