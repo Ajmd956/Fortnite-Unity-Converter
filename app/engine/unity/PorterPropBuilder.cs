@@ -451,6 +451,7 @@ public static partial class PorterPropBuilder
         if (isDecal) BuildDecalParticle(pr, name);
         if (!isRibbon && !isLight) BuildRotation(ps, mod, isMesh, name);
         if (!isRibbon && !isLight) BuildRotationFit(ps, mod, name);
+        if (isMesh) BuildMeshSpin(ps, mod, name);
         if (rends.Count > 0 && D(rends[0]).ContainsKey("castShadows") && B(D(rends[0])["castShadows"], false))
             pr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
         if (e.ContainsKey("unhandledModules") && L(e["unhandledModules"]).Count > 0)
@@ -1020,6 +1021,44 @@ public static partial class PorterPropBuilder
         rol.separateAxes = false;
         rol.z = new ParticleSystem.MinMaxCurve(1f, c);
         log.Add("FIT " + name + ": sprite rotation over its life from the replay (" + ((float)N(delta[n - 1], 0)).ToString("0.#") + " degrees turned by the end) as Rotation over Lifetime; the spin direction against Unreal's is not confirmed");
+    }
+
+    // Spin about Unreal's up axis is spin about Unity's Y, turning the other way (as for the start orientation).
+    static void BuildMeshSpin(ParticleSystem ps, Dictionary<string, object> mod, string name)
+    {
+        if (!mod.ContainsKey("meshSpin") || mod["meshSpin"] == null) return;
+        var sp = D(mod["meshSpin"]);
+        var rol = ps.rotationOverLifetime;
+        rol.enabled = true;
+        rol.separateAxes = true;
+        if (sp.ContainsKey("delta"))
+        {
+            var delta = L(sp["delta"]);
+            int n = delta.Count;
+            float life = Mathf.Max(0.05f, (float)N(sp.ContainsKey("life") ? sp["life"] : null, 1.0));
+            var c = new AnimationCurve();
+            float step = 1f / Mathf.Max(1, n - 1);
+            for (int i = 0; i < n; i++)
+            {
+                int lo = Mathf.Max(i - 1, 0), hi = Mathf.Min(i + 1, n - 1);
+                float w = ((float)N(delta[hi], 0) - (float)N(delta[lo], 0)) / (Mathf.Max(1, hi - lo) * step * life);
+                c.AddKey(i * step, -w * Mathf.Deg2Rad);
+            }
+            for (int i = 0; i < n; i++) c.SmoothTangents(i, 0f);
+            var zero = AnimationCurve.Constant(0f, 1f, 0f);
+            rol.x = new ParticleSystem.MinMaxCurve(1f, zero);
+            rol.y = new ParticleSystem.MinMaxCurve(1f, c);
+            rol.z = new ParticleSystem.MinMaxCurve(1f, zero);
+            log.Add("FIT " + name + ": mesh spin about the up axis over its life, from the replay");
+        }
+        else
+        {
+            float a = (float)N(sp["min"], 0), b = (float)N(sp["max"], 0);
+            rol.x = new ParticleSystem.MinMaxCurve(0f, 0f);
+            rol.y = new ParticleSystem.MinMaxCurve(-b * Mathf.Deg2Rad, -a * Mathf.Deg2Rad);
+            rol.z = new ParticleSystem.MinMaxCurve(0f, 0f);
+            log.Add("FIT " + name + ": mesh spin about the up axis, " + a.ToString("0.#") + " to " + b.ToString("0.#") + " degrees a second in Unreal");
+        }
     }
 
     static void BuildRibbonParticle(ParticleSystem ps, ParticleSystemRenderer pr, Dictionary<string, object> mod, Dictionary<string, object> r, string name)

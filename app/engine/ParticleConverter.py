@@ -817,6 +817,14 @@ def scripted_emitter_spec(loader, system, em, seconds):
         mods["velocityFit"] = {"speed": motion.get("speed"), "added": motion.get("added"), "spread": motion.get("spread"), "life": motion.get("life") or life_max}
     if motion.get("rotation") and sprite:
         mods["rotationFit"] = {"delta": motion["rotation"], "life": motion.get("life") or life_max}
+    spin = motion.get("meshSpin")
+    if spin and not sprite:
+        if "min" in spin or "delta" in spin:
+            mods["meshSpin"] = spin
+        if spin.get("offAxis"):
+            note("MISSING", name + ": some mesh particles also tumble about a sideways axis in Unreal; only spin about the up axis is carried")
+        if spin.get("uneven"):
+            note("MISSING", name + ": mesh spin changes speed but no particle lived out its life in the replay, so it is not carried")
     if motion.get("width"):
         mods["ribbonWidth"] = motion["width"]
     emitter = next((e for e in system.emitters if e.name == name), None)

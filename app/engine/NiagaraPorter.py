@@ -67,6 +67,8 @@ def tracked_names(system, emitter):
         for n in [color] + dps:
             add(n)
         if MOTION_FIT:
+            if "Mesh" in rtype:
+                add(binding_name(props, "MeshOrientationBinding", "MeshOrientation"))
             add(binding_name(props, "VelocityBinding", "Velocity"))
             if "Sprite" in rtype:
                 add(binding_name(props, "SpriteRotationBinding", "SpriteRotation"))
@@ -135,6 +137,7 @@ class Recorder:
         self.ages = []          # per tick: normalised age of every live particle
         self.colors = []        # and its colour (4, n)
         self.sizes = []         # and its size (3, n): sprite size (x, y, 1) or mesh scale
+        self.first_seen = {}    # particle id: when it was first seen alive
         self.psize = {}         # particle id: [(normalised age, size (3,))], when the emitter gives its particles ids
         self.sprite = False
         self.mesh_only = False  # drawn only by mesh renderers: its size is Scale even when a SpriteSize attribute exists
@@ -173,6 +176,16 @@ class Recorder:
         ok = life > 0
         if not ok.any():
             return
+        # an age that loops or restarts never passes its lifetime, so also time each particle from when it appeared
+        pid = e.attribute("ID")
+        if pid is None:
+            pid = e.attribute("UniqueID")
+        if pid is not None and pid.shape[0] > 0 and not self.persistent:
+            second = pid.shape[0] > 1
+            for j in np.nonzero(ok)[0]:
+                key = (int(pid[0, j]), int(pid[1, j]) if second else 0)
+                if t0 - self.first_seen.setdefault(key, t0) > life[j] * 1.01 + 3 * DT:
+                    self.persistent = True
         size = rows["SpriteSize"]
         if size is not None and self.mesh_only and rows["Scale"] is not None:
             size = None
@@ -495,6 +508,56 @@ def velocity_spread(cube, grid, factor, v0, added, life):
     return envelope * scale[None, :]
 
 
+def mesh_spin(book, life):
+    """How mesh particles turn about Unreal's up axis while alive, in degrees. A steady turn is given as the
+    smallest and largest rate of any particle (deg/s), so Unity keeps turning for as long as the particle
+    lives; an uneven one as the mean angle over normalised age. offAxis: they also turn about another axis,
+    which is not carried. None when nothing turns."""
+    grid = np.linspace(0.0, 1.0, STREAM_POINTS)
+    rates, curves_, off_axis, steady, turned = [], [], False, True, 0.0
+    for samples in book.values():
+        samples = sorted(samples, key=lambda x: x[2])
+        if len(samples) < 3 or len(samples[0][1]) < 4:
+            continue
+        q = np.array([s[1][:4] for s in samples], np.float64)
+        q /= np.maximum(np.linalg.norm(q, axis=1), 1e-12)[:, None]
+        t = np.array([s[2] for s in samples])
+        x1, y1, z1, w1 = q[1:].T
+        x0, y0, z0, w0 = q[:-1].T
+        # the turn from one tick to the next: q1 * conjugate(q0)
+        dx = -w1 * x0 + x1 * w0 - y1 * z0 + z1 * y0
+        dy = -w1 * y0 + x1 * z0 + y1 * w0 - z1 * x0
+        dz = -w1 * z0 - x1 * y0 + y1 * x0 + z1 * w0
+        dw = w1 * w0 + x1 * x0 + y1 * y0 + z1 * z0
+        sign = np.where(dw < 0, -1.0, 1.0)
+        dx, dy, dz, dw = dx * sign, dy * sign, dz * sign, dw * sign
+        if float(np.degrees(2.0 * np.hypot(dx, dy)).sum()) > 2.0:
+            off_axis = True
+            continue
+        yaw = np.concatenate([[0.0], np.cumsum(np.degrees(2.0 * np.arctan2(dz, dw)))])
+        span = t[-1] - t[0]
+        if span <= 0:
+            continue
+        rate, base = np.polyfit(t, yaw, 1)
+        if float(np.abs(yaw - (rate * t + base)).max()) > 2.0:
+            steady = False
+        rates.append(rate)
+        turned = max(turned, float(np.abs(yaw).max()))
+        ages = np.array([s[0] for s in samples])
+        order = np.argsort(ages)
+        if ages.max() >= 0.9:
+            curves_.append(np.interp(grid, ages[order], yaw[order]))
+    out = {"offAxis": True} if off_axis else {}
+    if turned > 0.5:
+        if steady:
+            out.update({"min": r4(min(rates)), "max": r4(max(rates))})
+        elif curves_:
+            out.update({"delta": [r4(v) for v in np.mean(curves_, axis=0)], "life": r4(life)})
+        else:
+            out["uneven"] = True
+    return out or None
+
+
 def motion_fit(r):
     """How the particles moved and turned over their age, from what the replay recorded, as things a Unity Particle System has
     modules for. Each particle's velocity is v(a) = k(a) * v0 + A(a): k the speed factor (drag slows it), A a velocity added to every
@@ -540,6 +603,12 @@ def motion_fit(r):
                 delta = (cube[:, :, 0] - cube[:, :1, 0]).mean(axis=0)
                 if float(np.abs(delta).max()) > 0.5:
                     out["rotation"] = [r4(d) for d in delta]
+            break
+    for n, book in r.tracked.items():
+        if n.endswith("MeshOrientation"):
+            spin = mesh_spin(book, life)
+            if spin:
+                out["meshSpin"] = spin
             break
     for n, book in r.tracked.items():
         if "Width" in n:
@@ -717,7 +786,7 @@ def replay(exports, name, source, seconds):
 
 
 def stream_is_motion(name):
-    return name.endswith("Velocity") or name.endswith("SpriteRotation") or name.endswith("RibbonWidth")
+    return name.endswith("Velocity") or name.endswith("SpriteRotation") or name.endswith("RibbonWidth") or name.endswith("MeshOrientation")
 
 
 def seconds_series(r, window):
