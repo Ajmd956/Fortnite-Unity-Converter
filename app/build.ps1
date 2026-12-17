@@ -258,7 +258,7 @@ function Show-Dialog($message, $primaryText, $secondaryText) {
 
 $form = New-Object System.Windows.Forms.Form
 $form.Text = $Name
-$form.ClientSize = New-Object System.Drawing.Size(560, 252)
+$form.ClientSize = New-Object System.Drawing.Size(560, 276)
 $form.StartPosition = 'CenterScreen'
 $form.FormBorderStyle = 'None'
 $form.BackColor = Col '#0D0C12'
@@ -304,14 +304,14 @@ $reg  = [System.Drawing.FontStyle]::Regular
 $form.Controls.Add((New-Label $Name 104 66 430 30 15 $bold '#ffffff'))
 $form.Controls.Add((New-Label "Sit tight, we're getting everything ready for you." 104 98 430 22 10 $reg '#A8A4C0'))
 
-$task = New-Label 'Starting...' 28 148 410 22 10 $reg '#E2DFF0'
-$pct  = New-Label '0%' 452 146 80 24 12 $bold '#ffffff'
+$task = New-Label 'Starting...' 28 140 424 44 10 $reg '#E2DFF0'
+$pct  = New-Label '0%' 460 140 72 44 12 $bold '#ffffff'
 $pct.TextAlign = 'MiddleRight'
 $form.Controls.Add($task)
 $form.Controls.Add($pct)
 
 $bar = New-Object System.Windows.Forms.Panel
-$bar.Location = New-Object System.Drawing.Point(28, 180)
+$bar.Location = New-Object System.Drawing.Point(28, 196)
 $bar.Size = New-Object System.Drawing.Size(504, 12)
 $bar.BackColor = Col '#0D0C12'
 [System.Windows.Forms.Panel].GetProperty('DoubleBuffered', [System.Reflection.BindingFlags]'NonPublic,Instance').SetValue($bar, $true, $null)
@@ -339,7 +339,7 @@ $bar.Add_Paint({
 })
 $form.Controls.Add($bar)
 
-$note = New-Label 'Please do not close this window. It is doing the work.' 28 208 504 20 9 $reg '#686490'
+$note = New-Label 'Please do not close this window. It is doing the work.' 28 224 504 36 9 $reg '#686490'
 $form.Controls.Add($note)
 
 $form.Add_FormClosing({
