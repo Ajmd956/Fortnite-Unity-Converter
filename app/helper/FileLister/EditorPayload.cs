@@ -110,6 +110,41 @@ static class EditorPayload
         return list;
     }
 
+    // For a model: each unpacked buffer's size, first bytes and readable names, and the buffer saved as a file to send back.
+    public static string Summarize(IFileProvider provider, string path)
+    {
+        try
+        {
+            var payloads = Payloads(provider, path).ToList();
+            if (payloads.Count == 0) return "no payloads";
+            var dir = System.IO.Path.Combine(GameContext.DataDir, "uefn-dump");
+            Directory.CreateDirectory(dir);
+            var stem = System.IO.Path.GetFileNameWithoutExtension(path.Replace('\\', '/'));
+            var parts = new List<string>();
+            for (var n = 0; n < payloads.Count && n < 6; n++)
+            {
+                var raw = payloads[n];
+                var file = System.IO.Path.Combine(dir, stem + "." + n + ".bin");
+                try { File.WriteAllBytes(file, raw); } catch { file = "not saved"; }
+                var names = new List<string>();
+                var run = new System.Text.StringBuilder();
+                for (var i = 0; i < Math.Min(raw.Length, 65536); i++)
+                {
+                    var c = raw[i];
+                    if (c >= 32 && c < 127) run.Append((char)c);
+                    else
+                    {
+                        if (run.Length >= 5 && !names.Contains(run.ToString()) && names.Count < 24) names.Add(run.ToString());
+                        run.Clear();
+                    }
+                }
+                parts.Add("#" + n + " " + raw.Length + " bytes, head " + Convert.ToHexString(raw.AsSpan(0, Math.Min(64, raw.Length))) + ", names [" + string.Join(" | ", names) + "], saved " + file);
+            }
+            return string.Join("; ", parts);
+        }
+        catch (Exception e) { return "summary failed: " + e.GetType().Name + ": " + e.Message; }
+    }
+
     public static byte[]? ReadPackage(IFileProvider provider, string path)
     {
         if (!LooseFolder.TryGetFile(provider, path, out var file)) return null;
