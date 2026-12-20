@@ -525,7 +525,15 @@ public sealed class MaterialService
     {
         if (path.StartsWith(GeneratedRoot, StringComparison.OrdinalIgnoreCase)) return GeneratedTexture(path);
         var sw = System.Diagnostics.Stopwatch.StartNew();
-        var tex = await game.Provider.LoadPackageObjectAsync<UTexture>(path);
+        UTexture tex;
+        if (LooseFolder.Folder.Length > 0)
+        {
+            if (LooseFolder.LoadObject(game.Provider, path) is not UTexture loaded)
+                throw new FileNotFoundException("the texture could not be decoded");
+            tex = loaded;
+        }
+        else
+            tex = await game.Provider.LoadPackageObjectAsync<UTexture>(path);
         var stem = System.IO.Path.Combine(Dir("textures"), Safe(ResolveKey(path, ".uasset") ?? path));
         // a copy made while the full-size mips couldn't stream is made again once they can
         var full = tex.PlatformData?.Mips?.FirstOrDefault()?.SizeX ?? 0;
@@ -587,8 +595,13 @@ public sealed class MaterialService
             {
                 // the streamed full-size mips couldn't be loaded: use the best mip that can be read
                 Timing.Log($"texture {Bridge.ShortName(path)}: full-size data failed ({e.Message}), using the mips on disk", sw);
-                decoded = DecodeReadableMip(tex, cap);
-                if (decoded is null) throw;
+                decoded = DecodeReadableMip(tex, cap) ?? UncookedTexture(tex, path);
+                if (decoded is null)
+                {
+                    if (LooseFolder.Folder.Length > 0)
+                        throw new InvalidDataException("this uncooked texture has no cooked mips, and its editor image could not be read");
+                    throw;
+                }
             }
             var ct = decoded ?? throw new InvalidDataException("Could not decode " + path);
             var tDecode = sw.Elapsed.TotalMilliseconds;
@@ -635,6 +648,104 @@ public sealed class MaterialService
         var data = new byte[first.Data.Length * slices.Length];
         for (var i = 0; i < slices.Length; i++) Buffer.BlockCopy(slices[i].Data, 0, data, i * first.Data.Length, first.Data.Length);
         return (new CTexture(first.Width, first.Height * slices.Length, first.PixelFormat, data), slices.Length);
+    }
+
+    /// <summary>
+    /// An uncooked texture has no cooked mips. The editor image is the Oodle block on EditorData, a PNG or JPEG
+    /// stored there, raw pixels described by Source, or the package's own thumbnail. Null when none of those decode.
+    /// </summary>
+    CTexture UncookedTexture(UTexture tex, string path)
+    {
+        try
+        {
+            if (tex.EditorData?.Payload is { Data.Length: > 0 } payload)
+            {
+                var raw = EditorPayload.Unpack(payload);
+                var image = ImageBytes(raw) ?? RawPixels(tex, raw);
+                if (image is not null) return image;
+            }
+        }
+        catch { }
+        try
+        {
+            global::CUE4Parse.UE4.Assets.Package pkg = tex.Owner as global::CUE4Parse.UE4.Assets.Package;
+            if (pkg == null && LooseFolder.OpenPackage(game.Provider, path, out var opened))
+                pkg = opened as global::CUE4Parse.UE4.Assets.Package;
+            var thumbs = pkg?.EditorThumbnails;
+            if (thumbs == null) return null;
+            byte[] best = null;
+            foreach (var thumb in thumbs)
+                if (thumb != null && thumb.Length > 32 && (best == null || thumb.Length > best.Length)) best = thumb;
+            return ImageBytes(best);
+        }
+        catch { return null; }
+    }
+
+    static CTexture ImageBytes(byte[] raw)
+    {
+        if (raw == null || raw.Length < 16) return null;
+        using var bitmap = SkiaSharp.SKBitmap.Decode(raw);
+        if (bitmap == null || bitmap.Width <= 0 || bitmap.Height <= 0) return null;
+        using var rgba = new SkiaSharp.SKBitmap(bitmap.Width, bitmap.Height, SkiaSharp.SKColorType.Rgba8888, SkiaSharp.SKAlphaType.Unpremul);
+        using (var canvas = new SkiaSharp.SKCanvas(rgba))
+        {
+            canvas.DrawBitmap(bitmap, 0, 0);
+            canvas.Flush();
+        }
+        var pixels = rgba.Bytes;
+        if (pixels == null || pixels.Length < rgba.Width * rgba.Height * 4) return null;
+        return new CTexture(rgba.Width, rgba.Height, EPixelFormat.PF_R8G8B8A8, pixels);
+    }
+
+    static CTexture RawPixels(UTexture tex, byte[] raw)
+    {
+        if (raw == null || raw.Length == 0) return null;
+        var sx = 0;
+        var sy = 0;
+        var format = "";
+        try
+        {
+            var jo = Newtonsoft.Json.Linq.JObject.Parse(JsonConvert.SerializeObject(tex, new JsonSerializerSettings { ReferenceLoopHandling = ReferenceLoopHandling.Ignore }));
+            var source = jo["Properties"]?["Source"];
+            sx = source?["SizeX"]?.Value<int>() ?? 0;
+            sy = source?["SizeY"]?.Value<int>() ?? 0;
+            format = source?["Format"]?.ToString() ?? "";
+        }
+        catch { }
+        var grey = format.IndexOf("G8", StringComparison.OrdinalIgnoreCase) >= 0;
+        var bgra = format.IndexOf("BGRA", StringComparison.OrdinalIgnoreCase) >= 0;
+        var rgba = !bgra && format.IndexOf("RGBA8", StringComparison.OrdinalIgnoreCase) >= 0;
+        if (sx <= 0 || sy <= 0)
+        {
+            if (grey && raw.Length >= 16)
+            {
+                var side = (int)Math.Sqrt(raw.Length);
+                if (side * side == raw.Length) { sx = side; sy = side; }
+            }
+            else if ((bgra || rgba) && raw.Length >= 64 && raw.Length % 4 == 0)
+            {
+                var side = (int)Math.Sqrt(raw.Length / 4);
+                if (side * side * 4 == raw.Length) { sx = side; sy = side; }
+            }
+        }
+        if (sx <= 0 || sy <= 0) return null;
+        if (grey && raw.Length >= sx * sy)
+        {
+            var pixels = new byte[sx * sy * 4];
+            for (var i = 0; i < sx * sy; i++)
+            {
+                var g = raw[i];
+                pixels[i * 4] = g;
+                pixels[i * 4 + 1] = g;
+                pixels[i * 4 + 2] = g;
+                pixels[i * 4 + 3] = 255;
+            }
+            return new CTexture(sx, sy, EPixelFormat.PF_R8G8B8A8, pixels);
+        }
+        if (raw.Length < sx * sy * 4) return null;
+        if (rgba) return new CTexture(sx, sy, EPixelFormat.PF_R8G8B8A8, raw);
+        if (bgra || format.Length == 0) return new CTexture(sx, sy, EPixelFormat.PF_B8G8R8A8, raw);
+        return null;
     }
 
     /// <summary>The largest mip (not above cap, when there is one) whose data can be read, decoded; null when none can.</summary>

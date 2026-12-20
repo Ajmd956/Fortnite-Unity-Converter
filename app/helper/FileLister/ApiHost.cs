@@ -119,7 +119,19 @@ static class AssetExport
                     if (data is null || data.Length == 0)
                         obj.Decode(false, out format, out data);
                     if (data is null || data.Length == 0)
+                    {
+                        var wave = EditorPayload.TryWav(provider, stem);
+                        if (wave is { Length: > 0 })
+                        {
+                            var waveFile = Path.Combine(outRoot, name + ".wav");
+                            await File.WriteAllBytesAsync(waveFile, wave);
+                            return waveFile;
+                        }
+                        var typeName = obj.GetType().Name;
+                        if (typeName.Contains("Cue", StringComparison.Ordinal) || typeName.Contains("Attenuation", StringComparison.Ordinal))
+                            throw new InvalidDataException("this is a " + typeName + ", not a sound wave. It has no audio of its own; open the wave it plays");
                         throw new InvalidDataException("this asset has no sound data of its own");
+                    }
                     var ext = string.IsNullOrWhiteSpace(format) ? "bin" : format.ToLowerInvariant();
                     if (ext is "rada" or "binka" or "adpcm")
                     {
