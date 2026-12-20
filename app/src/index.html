@@ -2457,15 +2457,16 @@ async function openParticle(dir) {
   pcDir = dir; pcReportFile = res.reportFile; pcAsset = res.report.asset || ''
   $('pcName').textContent = dir.split(/[\\/]/).pop()
   setVerdict($('pcVerdict'), res.report.verdict)
-  $('pcSub').title = 'Unity values are the converter\'s plan, not read from the built prefab'
+  const rb = res.report.readback
+  $('pcSub').title = rb && rb.state === 'ok' ? 'The table shows the converter\'s plan. Unity also played the built prefab and its measurements are compared with Unreal below.' : 'Unity values are the converter\'s plan, not read from the built prefab'
   const sum = pcCountText(res.report.counts)
-  $('pcSub').textContent = pcAsset + ' \u00b7 Unreal was played for ' + res.report.secondsPlayed + ' s in the converter' + (sum ? ' \u00b7 ' + sum : '')
+  $('pcSub').textContent = pcAsset + ' \u00b7 Unreal was played for ' + res.report.secondsPlayed + ' s in the converter' + (sum ? ' \u00b7 ' + sum : '') + (rb && rb.state === 'ok' ? ' \u00b7 Unity read back: ' + rb.agree + ' of ' + rb.checked + ' measurements agree' : ' \u00b7 Unity not read back')
   $('pcFindCount').textContent = String(res.count)
   const fl = $('pcFindings')
   if (!res.findings.length) {
     fl.textContent = ''
     const e = document.createElement('div'); e.className = 'pc-empty'
-    e.textContent = res.report.verdict === 'MATCHES' ? 'Nothing found. The converter\'s plan for Unity matches every value it measured in Unreal. The built prefab was not read back, so this does not prove it looks right.' : 'No rule applies to this report. The emitter list below still shows what was approximated.'
+    e.textContent = res.report.verdict === 'MATCHES' ? (rb && rb.state === 'ok' ? 'Nothing found. The converter\'s plan matches Unreal, and the built prefab agreed on every measurement Unity made. That is still not a look at the effect itself.' : 'Nothing found. The converter\'s plan for Unity matches every value it measured in Unreal. The built prefab was not read back, so this does not prove it looks right.') : 'No rule applies to this report. The emitter list below still shows what was approximated.'
     fl.appendChild(e)
   } else {
     pcRows(fl, res.findings, (f, i) => {

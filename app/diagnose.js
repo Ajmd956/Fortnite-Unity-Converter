@@ -44,6 +44,83 @@ function joinWhy(ruleText, note) {
   return a.toLowerCase().includes(b.toLowerCase().slice(0, 30)) ? a : a + ' ' + b
 }
 
+
+// ---- Unity readback: the numbers Unity measured on the BUILT prefab (saved by the app as <name>.unityreadback.txt) against the
+// numbers the converter measured when it played the effect in Unreal (the COMPARE Unreal lines in <name>.particlediag.txt).
+const COMPARE_LINE = /COMPARE (Unreal|Unity) (.+?) t=([\d.]+)s: (\d+) alive(.*)$/
+const norm = n => String(n).toLowerCase().replace(/[^a-z0-9]/g, '')
+function parseCompare(text, who) {
+  const out = new Map()
+  for (const line of String(text || '').split(/\r?\n/)) {
+    const m = line.match(COMPARE_LINE)
+    if (!m || m[1] !== who) continue
+    const spread = m[5].match(/spread ([\d.]+) x ([\d.]+) x ([\d.]+) m/)
+    const size = m[5].match(/mean size ([-\d.e+]+(?: x [-\d.e+]+)*)/)
+    out.set(norm(m[2]) + '|' + Number(m[3]), {
+      name: m[2], t: Number(m[3]), alive: Number(m[4]),
+      spread: spread ? [Number(spread[1]), Number(spread[2]), Number(spread[3])] : null,
+      size: size ? size[1].split(' x ').map(Number) : null
+    })
+  }
+  return out
+}
+const near = (a, b, rel, abs) => Math.abs(a - b) <= Math.max(abs, rel * Math.max(Math.abs(a), Math.abs(b)))
+const f2 = v => (Math.abs(v) >= 100 ? v.toFixed(0) : Number(v.toPrecision(3))).toString()
+
+function readback(dir, reportFile) {
+  const base = reportFile.replace(/\.particlereport\.json$/i, '')
+  const diagFile = base + '.particlediag.txt', rbFile = base + '.unityreadback.txt'
+  if (!fs.existsSync(rbFile)) return { state: 'none' }
+  if (!fs.existsSync(diagFile)) return { state: 'none' }
+  // A readback older than the report belongs to an earlier conversion
+  if (fs.statSync(rbFile).mtimeMs < fs.statSync(reportFile).mtimeMs - 2000) return { state: 'stale' }
+  const un = parseCompare(fs.readFileSync(diagFile, 'utf8'), 'Unreal')
+  const uy = parseCompare(fs.readFileSync(rbFile, 'utf8'), 'Unity')
+  if (!un.size || !uy.size) return { state: 'empty', unreal: un.size, unity: uy.size }
+  const rows = []
+  const missing = new Set()
+  for (const [key, a] of un) {
+    const b = uy.get(key)
+    if (!b) { missing.add(a.name); continue }
+    const add = (what, u, y, ok) => rows.push({ emitter: a.name, t: a.t, what, unreal: u, unity: y, status: ok ? 'ok' : 'differs' })
+    add('particles alive', String(a.alive), String(b.alive), near(a.alive, b.alive, 0.25, 2))
+    if (a.spread && b.spread) add('spread (x, up, depth, m)', a.spread.map(f2).join(' x '), b.spread.map(f2).join(' x '), a.spread.every((v, i) => near(v, b.spread[i], 0.25, 0.05)))
+    if (a.size && b.size && a.size.length === b.size.length) add('mean size', a.size.map(f2).join(' x '), b.size.map(f2).join(' x '), a.size.every((v, i) => near(v, b.size[i], 0.25, 0.005)))
+  }
+  const names = new Set(Array.from(un.values()).map(x => x.name))
+  return {
+    state: 'ok', rows, checked: rows.length, agree: rows.filter(r => r.status === 'ok').length,
+    notInUnity: Array.from(missing).filter(n => !Array.from(uy.values()).some(x => norm(x.name) === norm(n))), emitters: names.size
+  }
+}
+
+const RB_RULES = {
+  'particles alive': ['The built prefab has a different number of particles alive at this moment, so it looks thinner, denser or ends at a different time.', 'Unity Particle System > Emission, Lifetime and Max Particles'],
+  'spread': ['The particles cover a different area than in Unreal, so the effect is wider, narrower or not moving the same way.', 'Unity Particle System > Shape and Velocity over Lifetime'],
+  'mean size': ['The particles are a different size on screen than in Unreal at this moment.', 'Unity Particle System > Size and Size over Lifetime']
+}
+function readbackFindings(rb) {
+  if (!rb || rb.state !== 'ok') return []
+  const by = new Map()
+  for (const r of rb.rows) {
+    if (r.status !== 'differs') continue
+    const key = r.emitter + '|' + r.what
+    if (!by.has(key)) by.set(key, [])
+    by.get(key).push(r)
+  }
+  const out = []
+  for (const [key, list] of by) {
+    const [emitter, what] = key.split('|')
+    const rule = RB_RULES[Object.keys(RB_RULES).find(k => what.startsWith(k))] || ['', 'Compare the values in the report']
+    out.push({
+      emitter, severity: 1, readback: true,
+      title: 'Read back from the built prefab, ' + what + ': ' + list.slice(0, 3).map(r => 'at ' + r.t + ' s Unreal ' + r.unreal + ', Unity ' + r.unity).join('; ') + (list.length > 3 ? '; and ' + (list.length - 3) + ' more moments' : ''),
+      why: rule[0], where: rule[1]
+    })
+  }
+  return out
+}
+
 function findings(rep) {
   const out = []
   for (const e of rep.emitters || []) {
@@ -79,15 +156,23 @@ function findings(rep) {
   if (bones && bones.length) out.push({ emitter: '(whole system)', severity: 1, title: 'Bones or sockets missing: ' + bones.slice(0, 5).join(', '), why: 'The effect is placed on a mesh that was not available, so its particles start at the origin.', where: 'Convert it as part of its Blueprint so the mesh is available' })
   const files = sys['files that could not be read']
   if (files && files.length) out.push({ emitter: '(whole system)', severity: 1, title: files.length + ' file(s) could not be read', why: 'Settings stored in them were skipped.', where: files.slice(0, 3).join(', ') })
+  for (const f of readbackFindings(rep.readback)) out.push(f)
   out.sort((a, b) => a.severity - b.severity || String(a.emitter).localeCompare(String(b.emitter)))
   return out
+}
+
+function readbackLine(rb) {
+  if (rb && rb.state === 'ok') return 'Unity readback: Unity played the built prefab and ' + rb.agree + ' of ' + rb.checked + ' measurements (particles alive, spread, size) agree with Unreal' + (rb.notInUnity.length ? '. Not measured in Unity: ' + rb.notInUnity.join(', ') : '') + '.'
+  if (rb && rb.state === 'stale') return 'Unity readback: the saved Unity measurements are from an earlier conversion, so they are not used.'
+  if (rb && rb.state === 'empty') return 'Unity readback: the saved Unity measurements had no usable lines, so only the converter\'s plan was compared.'
+  return 'Unity readback: none. Unity was not run for this conversion, so only the converter\'s plan was compared.'
 }
 
 function describe(rep) {
   const list = findings(rep)
   const lines = ['PARTICLE DIAGNOSIS', '==================', 'asset: ' + rep.asset, 'overall: ' + rep.verdict]
   if (!list.length) {
-    lines.push('', rep.verdict === 'MATCHES' ? 'Nothing found. The plan for Unity matches every value measured in Unreal. The built prefab was not read back, so this does not prove it looks right.' : 'No rule applies to this report. The report itself may still list approximations.')
+    lines.push('', rep.verdict === 'MATCHES' ? (rep.readback && rep.readback.state === 'ok' ? 'Nothing found. The plan for Unity matches every value measured in Unreal, and the built prefab agreed on every measurement Unity made. That still is not a look at the effect itself.' : 'Nothing found. The plan for Unity matches every value measured in Unreal. The built prefab was not read back, so this does not prove it looks right.') : 'No rule applies to this report. The report itself may still list approximations.')
   } else {
     lines.push('', list.length + ' thing' + (list.length === 1 ? '' : 's') + ' to look at, most serious first:')
     list.forEach((f, i) => {
@@ -96,6 +181,7 @@ function describe(rep) {
       if (f.where) lines.push('   look at: ' + f.where)
     })
   }
+  lines.push('', readbackLine(rep.readback))
   lines.push('', 'This is a rule-based check, so it only explains problems it has a rule for. The report holds the measured values.')
   return { text: lines.join('\n') + '\n', findings: list }
 }
@@ -182,7 +268,9 @@ function load(dir) {
   walk(dir, 0)
   if (!files.length) return null
   files.sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)
-  return { file: files[0], report: JSON.parse(fs.readFileSync(files[0], 'utf8')) }
+  const report = JSON.parse(fs.readFileSync(files[0], 'utf8'))
+  try { report.readback = readback(path.dirname(files[0]), files[0]) } catch (e) { report.readback = { state: 'none' } }
+  return { file: files[0], report }
 }
 
 function run(dir, question, notBefore) {
@@ -216,4 +304,4 @@ function list(root) {
   return out
 }
 
-module.exports = { run, describe, findings, ask, load, list }
+module.exports = { run, describe, findings, ask, load, list, parseCompare, readback }

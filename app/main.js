@@ -2199,6 +2199,13 @@ async function buildBlueprintPrefabs(made, outDir, rootName) {
     for (const line of lines) {
       if (/^Porter:|^\[extractor\]|^Shader error in |^(REPORT|DIAG|COMPARE|STREAMS|UNVERIFIED|LIGHT|DECAL|SPARK|SPIN|CHECK|NOT APPLIED|APPROX|DEFAULT|FACING|MISSING|SHAPE|STATE|UNSUPPORTED) /.test(line)) send('engine:log', line + '\n')
     }
+    // What Unity measured on the built particle prefab is saved beside the report so Fix Assets can compare it with Unreal
+    if (particle) {
+      const readbackLines = lines.filter(l => /^COMPARE Unity /.test(l))
+      if (readbackLines.length) for (const row of made) {
+        try { fs.writeFileSync(path.join(row.dir, row.name + '.unityreadback.txt'), readbackLines.join('\n') + '\n') } catch (e) {}
+      }
+    }
     if (!fs.existsSync(verdictFile)) {
       const errors = lines.filter(l => /error CS\d+/.test(l)).slice(0, 8)
       send('engine:log', 'Unity did not finish building the prefab' + (res.error ? ' (' + res.error + ')' : '') + '. ' + (particle ? 'Check the Unity log below and convert again.' : 'Copy the ' + rootName + ' folder into your Unity project instead and it builds there.') + ' Unity log: ' + log + '\n' + errors.map(l => l + '\n').join(''))

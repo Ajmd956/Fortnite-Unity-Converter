@@ -21,3 +21,4 @@
 - Particles whose motion is set by position scripts (the butterfly's shards) are still placed as a random box and do not animate
 - Meshes exported by the fallback path (used only when the full export fails) still carry no vertex colours
 - The particle report measures motion and rotation as fitted averages, so it can show a particle as matching when single particles still move differently
+- Fix Assets reads back what Unity measured on the built particle prefab (particles alive, spread and size at five moments) and compares it with Unreal, so a difference is found in the real prefab and not only in the converter's plan
