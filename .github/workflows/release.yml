@@ -34,13 +34,18 @@ jobs:
         shell: bash
         env:
           INPUT_VERSION: ${{ github.event.inputs.version }}
-          RUN_NUMBER: ${{ github.run_number }}
         run: |
           V="$INPUT_VERSION"
-          # 2.0.x so every automatic release is newer than the published v2.0.0 and installed apps are offered it
-          # Runs 1-99 are 2.0.x. From run 100 the minor number goes up, so it is 2.1.0, 2.1.1 and so on instead of 2.0.100
+          # Version 3: the first automatic release after the 2.x line is 3.0.0, then 3.0.1, 3.0.2 and so on, one above the newest release
           if [ -z "$V" ]; then
-            if [ "$RUN_NUMBER" -lt 100 ]; then V="2.0.$RUN_NUMBER"; else V="2.1.$((RUN_NUMBER - 100))"; fi
+            LAST="$( (git tag --list 'v[0-9]*' --sort=-v:refname | head -n 1) || true)"
+            LAST="${LAST#v}"
+            MAJOR="${LAST%%.*}"
+            if [ -z "$LAST" ] || [ "${MAJOR:-0}" -lt 3 ]; then
+              V="3.0.0"
+            else
+              V="${LAST%.*}.$(( ${LAST##*.} + 1 ))"
+            fi
           fi
           V="${V#v}"
           if ! echo "$V" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then

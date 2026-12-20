@@ -47,6 +47,11 @@ var languageArg = ArgValue(args, "--language").Trim();
 // --ue GAME_UE5_5 : Unreal Engine version used to read the files. Leave out for the newest (what Fortnite Porting uses by default).
 var gameEngine = Enum.TryParse<EGame>(ArgValue(args, "--ue").Trim(), true, out var parsedEngine) ? parsedEngine : EGame.GAME_UE6_0;
 
+// --loose <folder> : a folder of loose uncooked Unreal files (UEFN) read next to the game archives, or alone when there are none.
+// --loose-roots a,b,c : the project names those files are referred to by (found by the app's folder scan).
+LooseFolder.Folder = ArgValue(args, "--loose").Trim();
+LooseFolder.Roots = ArgValue(args, "--loose-roots").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
 var serve = Array.IndexOf(args, "--serve") >= 0;
 var noApi = Array.IndexOf(args, "--no-api") >= 0;
 var portText = ArgValue(args, "--port");
@@ -129,6 +134,8 @@ try
     CUE4Parse.UE4.Assets.ObjectTypeRegistry.RegisterEngine(typeof(FortnitePorting.CUE4Parse.Models.Fortnite.GameFeature.UFortGameFeatureData).Assembly); // the same Fortnite types Fortnite Porting registers
     provider.Initialize();
     provider.ReadNaniteData = loadNanite; // Fortnite Porting turns this on by default; Nanite meshes fail to read without it
+    var looseMounted = LooseFolder.Mount(provider);
+    if (looseMounted > 0) Say("log: " + looseMounted + " loose files mounted from " + LooseFolder.Folder);
 
     if (!custom)
     {
@@ -321,6 +328,8 @@ static async Task<int> ServeWithoutFiles(string reason, string cache, int port, 
     catch (Exception)
     {
     }
+    var looseCount = LooseFolder.Mount(provider);
+    if (looseCount > 0) Say("log: " + looseCount + " loose files mounted from " + LooseFolder.Folder);
     Bridge? bridge = null;
     if (!noApi)
     {

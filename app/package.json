@@ -34,6 +34,8 @@
       "release-notes.txt",
       "meshthumb.js",
       "glb2fbx.js",
+      "uefn.js",
+      "diagnose.js",
       "build-flavor.json",
       "discord.json",
       "src/**",

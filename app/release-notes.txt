@@ -1,11 +1,21 @@
-## Fixed
-- Particles that never die in Unreal and keep changing in a repeating cycle (the butterfly's wing flap) now keep moving in Unity. The flap was read on 16 points over the first 5 seconds and then frozen; it is now read densely over whole cycles and Unity replays that loop
-- Particles that Unreal moves with random per-particle noise (the butterfly's sparkles) now spread out in Unity. Only their average drift was kept, which is nearly zero, so they barely left their spawn point
-- Meshes now keep their vertex colours. They were lost on every export, so shaders that use vertex colour as a mask (wing flapping, vertex movement, fades) treated every vertex as white
-- Vertex animation on particle meshes now reads the mesh's second UV set instead of the particle colour, so masks based on it (like the butterfly wing flap falloff) match Unreal
+## Version 3
+- New UEFN Files tab: pick a folder of uncooked UEFN files and browse it in the same Files layout, with the same Preview and Properties viewers. Materials, particles, meshes, sounds and textures from the folder use the same converters and exporters as the game files. After the scan, a pop-up counts what your files refer to but the folder does not hold, and the full list is saved as a text file
+- Export to Unity now saves into your Unity project. Set Unity Project in App Settings and everything goes into Assets/Fortnite Unity Converter: textures, sounds and models in their own folders, and converted shaders, particles and blueprints with their textures, meshes and script libraries
+- Every particle conversion saves a report next to the prefab: a verdict for each emitter, an Unreal versus Unity table (lifetime, spawn, size, colour, renderers, starting speed, distance travelled, rotation, mesh spin) and a list of what could not be converted correctly, plus a full diagnostic log. The finished pop-up shows a diagnosis under each particle of what differs from Unreal, from fixed rules and not an AI
+- More accurate particles: particles that never die keep living, looping cycles keep moving, random motion keeps its spread, mesh particles keep their spin and vertex colours, mirrored meshes are no longer invisible, texture arrays keep every slice, renderers Unreal does not draw are left out, and GPU emitters are added as disabled placeholders with their stored colour and size curves instead of a guessed effect
+- The Model Viewer draws models with their converted shaders and plays animations. The Files tab can export animations as .ueanim for Blender
+- Redesigned Converter, My Shaders and Fix Shaders pages, and converted shaders come with the purple Porter inspector
+- Fortnite 44.00 files open again, and the Files tab shows a progress bar with a percentage while it loads
+- New look for the purple buttons, a matching Export to Unity button, and a Reduce Animations setting
+- Version numbers continue from 3.0.0
 
 ## Known limits
+- The UEFN Files tab and Export to Unity are new and have only been checked on test data. If something fails, send the log
+- Anything your UEFN files point to inside Fortnite's game files still needs your Fortnite install
+- Skinned meshes still export as .glb, which Unity cannot open directly
+- Animations are not exported to Unity yet
+- Particles converted before this update keep the old result. Convert them again to pick up the fixes
 - A looping flap starts in its repeating state, so the first fraction of a second of Unreal's start-up ramp is not reproduced
 - Particles whose motion is set by position scripts (the butterfly's shards) are still placed as a random box and do not animate
-- Shaders and prefabs converted before this update keep the old result. Convert them again to pick up the fix
 - Meshes exported by the fallback path (used only when the full export fails) still carry no vertex colours
+- The particle report measures motion and rotation as fitted averages, so it can show a particle as matching when single particles still move differently

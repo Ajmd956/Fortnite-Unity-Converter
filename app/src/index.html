@@ -410,6 +410,14 @@ textarea:focus,input[type=text]:focus{background:var(--input);}
 .fb-body{position:relative;}
 #fileLoad{position:absolute;inset:0;overflow:hidden;z-index:5;display:none;flex-direction:column;align-items:center;justify-content:center;background:var(--content);border-radius:16px;}
 #fileLoad.show{display:flex;}
+#uefnEmpty{position:absolute;inset:0;z-index:4;display:none;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:var(--content);border-radius:16px;text-align:center;}
+#uefnEmpty.show{display:flex;}
+#uefnEmpty .ue-t{font-size:20px;font-weight:600;}
+#uefnEmpty .ue-s{font-size:14px;color:var(--muted);max-width:360px;margin-bottom:6px;}
+#uefnEmpty .ue-bar{display:flex;align-items:center;gap:8px;width:min(620px,86%);padding:6px;border-radius:24px;background:#13111A;border:1px solid var(--btn-border);}
+#uefnEmpty .ue-bar input{flex:1;min-width:0;height:32px;border:0;background:transparent;padding:0 8px;font-size:13px;}
+#uefnEmpty .ue-bar .btn{height:32px;border-radius:16px;}
+#uefnEmpty .ue-h{font-size:12px;color:var(--muted);min-height:16px;}
 #fileLoad .ld-box{position:relative;display:flex;flex-direction:column;align-items:center;gap:8px;}
 #fileLoad .ld-box.ind{gap:0;}
 #fileLoad .ld-t{font-family:'SF Pro Display','SF Pro Text',sans-serif;font-size:20px;font-weight:600;}
@@ -434,10 +442,8 @@ textarea:focus,input[type=text]:focus{background:var(--input);}
 .fb-bar .fb-b2{position:relative;flex:1.3;display:flex;}
 .fb-bar .fb-b2>.fb-b{flex:1;}
 #fileUnityWrap{border-radius:14px;}
-#fileUnityWrap:hover>.btn:not(:disabled){background:var(--btn-hover);}
 #fileUnityWrap>#fileUnity{border-top-right-radius:0;border-bottom-right-radius:0;}
-#fileUnityWrap>.fb-cv{flex:0 0 30px;padding:0;border-top-left-radius:0;border-bottom-left-radius:0;margin-left:1px;justify-content:center;position:relative;}
-#fileUnityWrap>.fb-cv::before{content:'';position:absolute;left:-1px;top:0;bottom:0;width:1px;background:#ffffff1f;}
+#fileUnityWrap>.fb-cv{flex:0 0 30px;padding:0;border-top-left-radius:0;border-bottom-left-radius:0;margin-left:0;justify-content:center;position:relative;}
 #fileUnityWrap>.fb-cv svg.ch{margin-left:0;}
 .fb-bar .unsup{font-size:10px;font-weight:600;padding:1px 7px;border-radius:9px;background:#f5b94222;color:var(--warn);}
 .fb-bar .fb-sq{width:38px;height:28px;flex:0 0 38px;border-radius:14px;justify-content:center;padding:0;}
@@ -569,7 +575,7 @@ textarea:focus,input[type=text]:focus{background:var(--input);}
 .ib{width:44px;height:44px;border-radius:22px;background:var(--accent);display:grid;place-items:center;flex:none;}
 .ib svg{width:22px;height:22px;fill:#fff;}
 .ib.sq{border-radius:12px;}
-.cv-tabs{display:flex;align-items:center;gap:4px;padding:4px;margin:0 0 12px;background:#13111A;border-radius:20px;box-shadow:var(--card-shadow);}
+.cv-tabs{display:flex;width:fit-content;max-width:100%;align-items:center;gap:4px;padding:4px;margin:0 0 12px;background:#13111A;border-radius:20px;box-shadow:var(--card-shadow);}
 .cv-tab.nav{height:32px;}
 .cv-tab.locked::after{content:'Experimental';margin-left:4px;font-size:11px;font-weight:600;padding:2px 8px;border-radius:10px;background:var(--accent);color:#C79BFF;}
 .drop{display:flex;flex-direction:column;align-items:center;gap:8px;padding:24px;}
@@ -623,6 +629,7 @@ textarea:focus,input[type=text]:focus{background:var(--input);}
 .confirm-ico{width:22px;height:22px;color:#c9a64a;flex:none;}
 .confirm-ico.info{color:var(--cyan);}
 #noticeOverlay{background:#00001080;backdrop-filter:none;z-index:300;}
+#noticeBody{white-space:pre-line;overflow-wrap:anywhere;max-height:50vh;overflow:auto;}
 #expOverlay{background:#00001080;backdrop-filter:none;z-index:300;}
 .exp-list{display:flex;flex-direction:column;gap:10px;padding:14px 16px;margin:0 0 16px;border-radius:12px;background:var(--sel);}
 .exp-list div{display:flex;align-items:flex-start;gap:10px;font-size:13px;line-height:18px;color:var(--text);}
@@ -656,7 +663,11 @@ textarea:focus,input[type=text]:focus{background:var(--input);}
 .done-icon.warn{background:#f5b94222;border-color:#f5b94255;color:var(--warn);}
 .done-sub{font-size:12px;color:var(--muted);margin-bottom:16px;line-height:1.5;}
 .done-list{display:flex;flex-direction:column;gap:8px;margin-bottom:16px;text-align:left;max-height:240px;overflow-y:auto;}
-.done-item{display:flex;align-items:center;gap:10px;background:var(--btn);border:1px solid var(--border);border-radius:12px;padding:9px 12px;}
+.done-item{display:flex;flex-wrap:wrap;align-items:center;gap:10px;background:var(--btn);border:1px solid var(--border);border-radius:12px;padding:9px 12px;}
+.done-dg{flex:0 0 100%;font-size:12px;color:var(--muted);border-top:1px solid var(--border);padding-top:8px;}
+.done-dg .dg-h{font-weight:600;color:var(--text,#fff);margin-bottom:4px;}
+.done-dg .dg-i{padding:1px 0;overflow-wrap:anywhere;}
+.done-dg .dg-f{margin-top:6px;font-size:11px;overflow-wrap:anywhere;}
 .done-item .name{flex:1;min-width:0;font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 
 #splash{
@@ -722,6 +733,11 @@ body:not([data-tab="files"]) #fileRebuild{display:none;}
 .fb-bar .fb-b2,.fb-bar .fb-b2>.fb-b{height:32px;border-radius:16px;}
 .fb-bar .fb-b2>#fileUnity{border-top-right-radius:0;border-bottom-right-radius:0;}
 .fb-bar .fb-b2>.fb-cv{border-top-left-radius:0;border-bottom-left-radius:0;}
+#fileUnityWrap{border-radius:16px;box-shadow:0 4px 8px #00000020,0 8px 12px #00000010;}
+#fileUnityWrap::after{content:'';position:absolute;inset:0;border-radius:16px;pointer-events:none;box-shadow:inset 0 3px 2px -2px #ffffff10,inset 0 10px 25px #ffffff05,inset 0 0 0 1.5px #ffffff0a;}
+#fileUnityWrap>.btn{box-shadow:none;}
+#fileUnityWrap>.fb-cv{border-left:0;flex:0 0 38px;}
+#fileUnityWrap>.fb-cv::before{content:'';position:absolute;left:-3px;top:0;bottom:0;width:7px;background:linear-gradient(90deg,rgba(255,255,255,0) 0%,rgba(255,255,255,.015) 20%,rgba(255,255,255,.05) 50%,rgba(255,255,255,.015) 80%,rgba(255,255,255,0) 100%);pointer-events:none;}
 .fb-bar .fb-b svg.ch{width:10px;height:6px;}
 #fileExpBtn{padding-right:15px;padding-left:12px;}
 .fb-bar #fileExpBtn{padding-bottom:0;}
@@ -801,10 +817,11 @@ body:not([data-tab="files"]) #fileRebuild{display:none;}
 .su-sum .su-st{align-items:center;font-size:14px;color:var(--text);padding:12px 16px;background:linear-gradient(var(--card),var(--card2));border-radius:16px;box-shadow:var(--card-shadow);}
 .su-sum .su-st i{margin-top:0;}
 .su-sum .su-st small{margin-left:auto;font-size:12px;color:var(--muted);}
-.btn.primary{background:linear-gradient(color-mix(in srgb,var(--cyan) 88%,#000),var(--cyan));color:#fff;font-weight:500;}
-.btn.primary:hover{background:linear-gradient(color-mix(in srgb,var(--cyan) 94%,#fff),var(--cyan));}
-.btn.primary:active{background:linear-gradient(color-mix(in srgb,var(--cyan) 88%,#000),var(--cyan));}
-.btn.primary:disabled{opacity:.5;}
+.btn.primary{background:linear-gradient(180deg,#a560ff 0%,#8d33f2 52%,#7623d8 100%);color:#fff;font-weight:600;letter-spacing:.1px;box-shadow:inset 0 1px 0 rgba(255,255,255,.3),inset 0 -1px 0 rgba(0,0,0,.22),0 4px 14px rgba(149,59,248,.32);transition:background .15s,box-shadow .15s,transform .15s;}
+.btn.primary:hover{background:linear-gradient(180deg,#b374ff 0%,#9c47f6 52%,#8330e2 100%);box-shadow:inset 0 1px 0 rgba(255,255,255,.34),inset 0 -1px 0 rgba(0,0,0,.2),0 6px 20px rgba(149,59,248,.5);transform:translateY(-1px);}
+.btn.primary:active{background:linear-gradient(180deg,#8a2ff0 0%,#7623d8 100%);box-shadow:inset 0 2px 4px rgba(0,0,0,.3),0 2px 8px rgba(149,59,248,.25);transform:none;}
+.btn.primary:focus-visible{outline:2px solid #d2b0ff;outline-offset:2px;}
+.btn.primary:disabled{opacity:.45;box-shadow:inset 0 1px 0 rgba(255,255,255,.15);transform:none;cursor:default;}
 
 /* ---------- How to Use ---------- */
 #page-howto{flex:1 1 auto;}
@@ -827,6 +844,24 @@ body:not([data-tab="files"]) #fileRebuild{display:none;}
 .ht-card .d{font-size:12px;line-height:17px;color:var(--muted);flex:1;}
 .ht-card .btn{align-self:flex-start;margin-top:6px;}
 .ht-vid{width:100%;max-width:860px;margin:0 auto;}
+
+.wrap[data-tab="uefn"] .logbox{display:flex;}
+.uf-cats{display:flex;gap:8px;flex-wrap:wrap;padding:2px 0;}
+.uf-cat{display:flex;align-items:center;gap:8px;height:32px;padding:0 14px;border-radius:16px;border:1px solid var(--btn-border);background:transparent;color:var(--text);font:inherit;cursor:pointer;}
+.uf-cat b{font-weight:600;opacity:.7;}
+.uf-cat.active{background:var(--accent);border-color:var(--accent);color:#fff;}
+.uf-cat.active b{opacity:.9;}
+.uf-list{min-height:0;flex:1 1 auto;}
+#uefnList{overflow:auto;min-height:150px;max-height:36vh;border-radius:10px;}
+.uf-row{display:flex;align-items:center;gap:10px;padding:6px 10px;border-radius:8px;cursor:default;}
+.uf-row:hover,.uf-row.open{background:rgba(255,255,255,.06);}
+.uf-row .uf-n{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.uf-row .uf-t,.uf-row .uf-s{opacity:.6;font-size:12px;white-space:nowrap;}
+.uf-badge{font-size:11px;padding:2px 8px;border-radius:10px;border:1px solid var(--btn-border);white-space:nowrap;}
+.uf-badge.warn{border-color:#d9a441;color:#d9a441;}
+.uf-badge.bad{border-color:#e0605a;color:#e0605a;}
+.uf-detail{font-size:12px;opacity:.85;padding:4px 12px 10px 36px;white-space:pre-wrap;word-break:break-all;}
+.uf-act{display:flex;gap:8px;flex-wrap:wrap;align-items:center;}
 </style>
 </head>
 <body>
@@ -866,6 +901,7 @@ body:not([data-tab="files"]) #fileRebuild{display:none;}
     <button class="tab nav" data-tab="updates"><svg class="ni" viewBox="0 0 24 24" fill="currentColor"><path d="M20,11H4V8H20M20,15H13V13H20M20,19H13V17H20M11,19H4V13H11M20.33,4.67L18.67,3L17,4.67L15.33,3L13.67,4.67L12,3L10.33,4.67L8.67,3L7,4.67L5.33,3L3.67,4.67L2,3V19A2,2 0 0,0 4,21H20A2,2 0 0,0 22,19V3L20.33,4.67Z"/></svg><span>News &amp; Updates</span></button>
     <div class="sec gate">Export<span class="ld"><i></i><i></i><i></i></span></div>
     <button class="tab nav gate" data-tab="files"><svg class="ni" viewBox="0 0 24 24" fill="currentColor"><path d="M10,4H4C2.89,4 2,4.89 2,6V18A2,2 0 0,0 4,20H20A2,2 0 0,0 22,18V8C22,6.89 21.1,6 20,6H12L10,4Z"/></svg><span>Files</span></button>
+    <button class="tab nav" data-tab="uefn"><svg class="ni" viewBox="0 0 24 24" fill="currentColor"><path d="M19,20H4C2.89,20 2,19.1 2,18V6C2,4.89 2.89,4 4,4H10L12,6H19A2,2 0 0,1 21,8H21L4,8V18L6.14,10H23.21L20.93,18.5C20.7,19.37 19.92,20 19,20Z"/></svg><span>UEFN Files</span></button>
     <div class="sec">Tools</div>
     <button class="tab nav" data-tab="converter"><svg class="ni" viewBox="0 0 24 24" fill="currentColor"><path d="M21,9L17,5V8H10V10H17V13M7,11L3,15L7,19V16H14V14H7V11Z"/></svg><span>Converter</span></button>
     <button class="tab nav" data-tab="shaders"><svg class="ni" viewBox="0 0 24 24" fill="currentColor"><path d="M13,9V3.5L18.5,9M6,2C4.89,2 4,2.89 4,4V20A2,2 0 0,0 6,22H18A2,2 0 0,0 20,20V8L14,2H6Z"/></svg><span>My Shaders</span></button>
@@ -1002,6 +1038,7 @@ body:not([data-tab="files"]) #fileRebuild{display:none;}
 
     <div class="page" id="page-files">
       <div class="fb-body">
+        <div id="uefnEmpty"><svg viewBox="0 0 24 24" width="56" height="56" fill="currentColor" style="opacity:.55"><path d="M19,20H4C2.89,20 2,19.1 2,18V6C2,4.89 2.89,4 4,4H10L12,6H19A2,2 0 0,1 21,8H21L4,8V18L6.14,10H23.21L20.93,18.5C20.7,19.37 19.92,20 19,20Z"/></svg><div class="ue-t">UEFN Files</div><div class="ue-s">Pick the folder with your uncooked UEFN files. Nothing is changed in it.</div><div class="ue-bar"><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" style="flex:0 0 18px;opacity:.7"><path d="M19,20H4C2.89,20 2,19.1 2,18V6C2,4.89 2.89,4 4,4H10L12,6H19A2,2 0 0,1 21,8H21L4,8V18L6.14,10H23.21L20.93,18.5C20.7,19.37 19.92,20 19,20Z"/></svg><input type="text" id="uefnPath" spellcheck="false" placeholder="No folder picked yet. Example: C:\Users\You\UEFN_Stuff"><button class="btn sm" id="uefnBrowse">Browse</button><button class="btn sm primary" id="uefnLoad">Load</button></div><div class="ue-h" id="uefnRecent"></div></div>
         <div id="fileLoad"><div class="glow"></div>
           <div class="ld-box" id="fileLoadDet"><div class="ld-t">Loading Files</div><div class="ld-s" id="fileLoadS">0%</div><div class="ld-bar" id="fileLoadBar"><i></i></div></div>
           <div class="ld-box ind" id="fileLoadInd" style="display:none"><div class="fp-ring"><svg viewBox="0 0 50 50"><circle cx="25" cy="25" r="22.5"/></svg></div><div class="ld-t" id="fileLoadT">Loading Files</div></div>
@@ -1041,7 +1078,7 @@ body:not([data-tab="files"]) #fileRebuild{display:none;}
       <div class="fb-bar">
         <button class="btn fb-b" id="fileProps"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12.89,3L14.85,3.4L11.11,21L9.15,20.6L12.89,3M19.59,12L16,8.41V5.58L22.42,12L16,18.41V15.58L19.59,12M1.58,12L8,5.58V8.41L4.41,12L8,15.58V18.41L1.58,12Z"/></svg>Properties</button>
         <button class="btn fb-b" id="filePreview" disabled><svg viewBox="0 0 24 24" fill="currentColor"><path d="M17,22V20H20V17H22V20.5C22,20.89 21.84,21.24 21.54,21.54C21.24,21.84 20.89,22 20.5,22H17M7,22H3.5C3.11,22 2.76,21.84 2.46,21.54C2.16,21.24 2,20.89 2,20.5V17H4V20H7V22M17,2H20.5C20.89,2 21.24,2.16 21.54,2.46C21.84,2.76 22,3.11 22,3.5V7H20V4H17V2M7,2V4H4V7H2V3.5C2,3.11 2.16,2.76 2.46,2.46C2.76,2.16 3.11,2 3.5,2H7M13,17.25L17,14.95V10.36L13,12.66V17.25M12,10.92L16,8.63L12,6.28L8,8.63L12,10.92M7,14.95L11,17.25V12.66L7,10.36V14.95M18.23,7.59C18.73,7.91 19,8.34 19,8.91V15.23C19,15.8 18.73,16.23 18.23,16.55L12.75,19.73C12.25,20.05 11.75,20.05 11.25,19.73L5.77,16.55C5.27,16.23 5,15.8 5,15.23V8.91C5,8.34 5.27,7.91 5.77,7.59L11.25,4.41C11.5,4.28 11.75,4.22 12,4.22C12.25,4.22 12.5,4.28 12.75,4.41L18.23,7.59Z"/></svg>Preview</button>
-        <div class="fb-b2" id="fileUnityWrap"><button class="btn fb-b" id="fileUnity" disabled><svg class="ic" viewBox="0 0 24 24" fill="currentColor"><path id="fileUnityIcP" d="M10.11,17H7.5L2.59,12L7.5,7H10.11L11.42,4.74L18.21,3L20.08,9.74L18.77,12L20.08,14.26L18.21,21L11.42,19.26L10.11,17M10.25,16.75L15.38,18.13L12.42,13H6.5L10.25,16.75M17.12,17.13L18.5,12L17.12,6.87L14.15,12L17.12,17.13M10.25,7.25L6.5,11H12.42L15.38,5.87L10.25,7.25Z"/></svg><span id="fileUnityLbl">Export to Unity</span></button><button class="btn fb-b fb-cv" id="fileUnityChev" title="More"><svg class="ch" viewBox="0 0 12 7" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 1l5 5 5-5"/></svg></button><div class="dd-menu" id="fileUnityMenu"></div></div>
+        <div class="fb-b2" id="fileUnityWrap"><button class="btn fb-b" id="fileUnity" disabled><svg class="ic" viewBox="0 0 24 24" fill="currentColor"><path id="fileUnityIcP" d="M10.11,17H7.5L2.59,12L7.5,7H10.11L11.42,4.74L18.21,3L20.08,9.74L18.77,12L20.08,14.26L18.21,21L11.42,19.26L10.11,17M10.25,16.75L15.38,18.13L12.42,13H6.5L10.25,16.75M17.12,17.13L18.5,12L17.12,6.87L14.15,12L17.12,17.13M10.25,7.25L6.5,11H12.42L15.38,5.87L10.25,7.25Z"/></svg><span id="fileUnityLbl">Export to Unity</span></button><button class="btn fb-b fb-cv" id="fileUnityChev" aria-label="More export options"><svg class="ch" viewBox="0 0 12 7" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 1l5 5 5-5"/></svg></button><div class="dd-menu" id="fileUnityMenu"></div></div>
         <button class="btn fb-b fb-b2 fb-cancel" id="fileCancel" hidden><svg class="ic" viewBox="0 0 24 24" fill="currentColor"><path d="M12,2C17.5,2 22,6.5 22,12S17.5,22 12,22 2,17.5 2,12 6.5,2 12,2M12,4C10.1,4 8.4,4.6 7.1,5.7L18.3,16.9C19.3,15.5 20,13.8 20,12C20,7.6 16.4,4 12,4M16.9,18.3L5.7,7.1C4.6,8.4 4,10.1 4,12C4,16.4 7.6,20 12,20C13.9,20 15.6,19.4 16.9,18.3Z"/></svg><span>Cancel</span></button>
         <div class="fb-export fb-b2" id="fileExpWrap"><button class="btn fb-b" id="fileExpBtn"><svg class="ic" viewBox="0 0 24 24" fill="currentColor"><path id="fileExpIcP" d="M13,9V3.5L18.5,9M6,2C4.89,2 4,2.89 4,4V20A2,2 0 0,0 6,22H18A2,2 0 0,0 20,20V8L14,2H6Z"/></svg><span id="fileExpLbl">Export as Asset</span><svg class="ch" viewBox="0 0 12 7" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 1l5 5 5-5"/></svg></button><div class="dd-menu" id="fileExpMenu"></div></div>
         <button class="btn fb-sq" id="fileGear" title="Converter Options"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.03 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.67 16.04,18.34 16.56,17.94L19.05,18.95C19.27,19.03 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z"/></svg></button>
@@ -1175,6 +1212,7 @@ body:not([data-tab="files"]) #fileRebuild{display:none;}
         <div class="row-card"><div class="rc-text"><div class="rc-title">Start the API</div><div class="rc-desc">Start the built-in API in the background when this app opens.</div></div><div class="rc-ctl"><label class="tgl"><input type="checkbox" id="setAutoApi"><span class="trk"></span><span class="lbl" data-for="setAutoApi"></span></label></div></div>
         <div class="sec-head">Unity</div>
         <div class="row-card"><div class="rc-text"><div class="rc-title">Unity Editor</div><div class="rc-desc">Path to Unity.exe. Empty means auto-detect</div></div><div class="rc-ctl"><input type="text" id="setUnity" spellcheck="false" placeholder="Auto-detect"><button class="btn sm ico" id="browseUnity" aria-label="Browse"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M10,4H4C2.89,4 2,4.89 2,6V18A2,2 0 0,0 4,20H20A2,2 0 0,0 22,18V8C22,6.89 21.1,6 20,6H12L10,4Z"/></svg></button></div></div>
+        <div class="row-card"><div class="rc-text"><div class="rc-title">Unity Project</div><div class="rc-desc">Your Unity project folder. Export to Unity saves into Assets/Fortnite Unity Converter there</div></div><div class="rc-ctl"><input type="text" id="setUnityProject" spellcheck="false" placeholder="Not set"><button class="btn sm ico" id="browseUnityProject" aria-label="Browse"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M10,4H4C2.89,4 2,4.89 2,6V18A2,2 0 0,0 4,20H20A2,2 0 0,0 22,18V8C22,6.89 21.1,6 20,6H12L10,4Z"/></svg></button></div></div>
         <div class="sec-head">Locations</div>
         <div class="row-card"><div class="rc-text"><div class="rc-title">Shader Conversions Folder</div><div class="path-line" id="pathConversions"></div></div><div class="rc-ctl"><button class="btn sm ico" id="openConv2" title="Open folder"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M10,4H4C2.89,4 2,4.89 2,6V18A2,2 0 0,0 4,20H20A2,2 0 0,0 22,18V8C22,6.89 21.1,6 20,6H12L10,4Z"/></svg></button></div></div>
         <div class="row-card"><div class="rc-text"><div class="rc-title">Fixed Conversions Folder</div><div class="path-line" id="pathFixed"></div></div><div class="rc-ctl"><button class="btn sm ico" id="openFixed2" title="Open folder"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M10,4H4C2.89,4 2,4.89 2,6V18A2,2 0 0,0 4,20H20A2,2 0 0,0 22,18V8C22,6.89 21.1,6 20,6H12L10,4Z"/></svg></button></div></div>
@@ -2085,9 +2123,9 @@ function isLockedMode(which) {
 function isLockedKind(kind) { return isLockedMode(kind === 'niagara' ? 'particle' : kind) }
 
 let expDone = null
-function askExperimental(name, what) {
+function askExperimental(name, what, note) {
   $('expTitle').textContent = 'Enable the ' + name + '?'
-  $('expLead').textContent = what + ' This mode is still being built.'
+  $('expLead').textContent = what + ' It is still being built, so some results will not match Unreal yet. ' + (note || 'You can turn it off again in Converter Options.')
   $('expOverlay').classList.add('open')
   $('expYes').focus()
   return new Promise(resolve => { expDone = resolve })
@@ -2107,12 +2145,12 @@ document.addEventListener('keydown', e => {
   else if (e.key === 'Enter') { e.preventDefault(); closeExperimental(true) }
 })
 const EXP_INFO = {
-  particle: { name: 'Particle Converter', what: 'Converts Niagara particle systems to Unity.', box: 'setExpParticle', key: 'expParticle' },
+  particle: { name: 'Particle Converter', what: 'Converts Niagara particle systems to Unity.', note: 'Every conversion saves a report next to the prefab that lists what did not match. You can turn it off again in Converter Options.', box: 'setExpParticle', key: 'expParticle' },
   blueprint: { name: 'Blueprint Converter', what: 'Converts sky domes and props to Unity prefabs.', box: 'setExpBlueprint', key: 'expBlueprint' }
 }
 async function showLocked(which) {
   const m = EXP_INFO[which] || EXP_INFO.particle
-  if (!(await askExperimental(m.name, m.what))) return false
+  if (!(await askExperimental(m.name, m.what, m.note))) return false
   $('setExperimental').checked = true
   $(m.box).checked = true
   applyExp()
@@ -2156,11 +2194,13 @@ function showDone(data) {
   $('doneTitle').textContent = fxd && fxd === n ? (fxd === 1 ? 'Fixed copy saved' : fxd + ' fixed copies saved') : bps && bps === n ? (bps === 1 ? 'Blueprint converted' : bps + ' Blueprints converted') : parts && shaders ? shaders + (shaders === 1 ? ' shader' : ' shaders') + ' and ' + parts + (parts === 1 ? ' particle system' : ' particle systems') + ' converted'
     : parts ? (parts === 1 ? 'Particle system converted' : parts + ' particle systems converted')
     : n === 1 ? 'Shader converted' : n + ' shaders converted'
+  const redone = data.shaders.filter(r => r.existed).length
+  const builtWord = !redone ? 'The prefab is built.' : redone === n ? 'The prefab was updated in its existing folder.' : 'The prefab is built (' + redone + ' of ' + n + ' updated in an existing folder).'
   $('doneSub').textContent = fxd && fxd === n ? 'Your originals were not changed. Open the fixed copy and use it in Unity.'
     : n < data.total
     ? n + ' of ' + data.total + ' converted. The rest are explained in the output panel.'
-    : bps ? (data.built ? 'The prefab is already built. Copy the Blueprint Conversions folder into your Unity project\'s Assets.' : 'Copy the Blueprint Conversions folder into your Unity project\'s Assets and Unity builds the prefab by itself.')
-    : parts ? (data.built ? 'The prefab is already built. Copy the Particle Conversions folder into your Unity project\'s Assets.' : 'Copy the Particle Conversions folder into your Unity project\'s Assets and Unity builds the prefab by itself.')
+    : bps ? (data.built ? builtWord + ' Copy the Blueprint Conversions folder into your Unity project\'s Assets.' : 'Copy the Blueprint Conversions folder into your Unity project\'s Assets and Unity builds the prefab by itself.')
+    : parts ? (data.built ? builtWord + ' Copy the Particle Conversions folder into your Unity project\'s Assets.' : 'Copy the Particle Conversions folder into your Unity project\'s Assets and Unity builds the prefab by itself.')
     : 'Open shader takes you to the shader file, with its Textures folder right beside it.'
   const miss = data.shaders.reduce((a, r) => a.concat(r.missing || []), [])
   if (miss.length) $('doneSub').textContent += ' ' + miss.length + ' material' + (miss.length === 1 ? '' : 's') + ' could not be converted (' + miss.slice(0, 4).join(', ') + (miss.length > 4 ? '...' : '') + '). Details are in the output panel.'
@@ -2184,7 +2224,30 @@ function showDone(data) {
     btn.className = 'btn sm primary'
     btn.textContent = s.kind === 'particles' ? 'Open particles' : s.kind === 'blueprint' ? 'Open Blueprint' : s.kind === 'fixed' ? 'Open fixed shader' : 'Open shader'
     btn.onclick = () => window.api.show(s.shader)
-    row.append(nm, btn)
+    row.append(nm)
+    row.append(btn)
+    if (s.kind === 'particles') {
+      const dg = document.createElement('div')
+      dg.className = 'done-dg'
+      dg.textContent = 'Checking against Unreal...'
+      row.appendChild(dg)
+      window.api.particleDiagnose(s.dir).then(res => {
+        if (!res || !res.ok) { dg.textContent = (res && res.error) || 'No diagnosis.'; return }
+        dg.textContent = ''
+        const h = document.createElement('div')
+        h.className = 'dg-h'
+        h.textContent = res.count ? res.count + ' thing' + (res.count === 1 ? '' : 's') + ' differ from Unreal' : 'Nothing found that differs from Unreal'
+        dg.appendChild(h)
+        const items = res.text.split('\n').filter(l => /^\d+\. \[/.test(l)).slice(0, 4)
+        items.forEach(l => { const d = document.createElement('div'); d.className = 'dg-i'; d.textContent = l.replace(/^\d+\. /, ''); dg.appendChild(d) })
+        if (res.count > items.length) { const d = document.createElement('div'); d.className = 'dg-i'; d.textContent = '+ ' + (res.count - items.length) + ' more in the full diagnosis'; dg.appendChild(d) }
+        const f = document.createElement('div')
+        f.className = 'dg-f'
+        f.textContent = 'Full diagnosis: ' + res.file
+        dg.appendChild(f)
+      }).catch(() => { dg.remove() })
+    }
+
     list.appendChild(row)
   })
   $('doneOverlay').classList.add('open')
@@ -2234,11 +2297,16 @@ async function showConverterSub(which) {
 }
 document.querySelectorAll('.cv-tab').forEach(t => t.onclick = () => showConverterSub(t.dataset.cv))
 
-const PRESENCE_TEXT = { home: 'On Home', howto: 'Reading How to Use', updates: 'Reading News & Updates', files: 'Browsing Files', converter: 'Converting shaders', shaders: 'Looking at My Shaders', check: 'Fixing shaders', chat: 'In Chat', export: 'Changing Converter Options', settings: 'In App Settings' }
+const PRESENCE_TEXT = { home: 'On Home', howto: 'Reading How to Use', updates: 'Reading News & Updates', files: 'Browsing Files', uefn: 'Browsing UEFN Files', converter: 'Converting shaders', shaders: 'Looking at My Shaders', check: 'Fixing shaders', chat: 'In Chat', export: 'Changing Converter Options', settings: 'In App Settings' }
 function showTab(name) {
+  // The UEFN Files tab is the Files page itself, reading the UEFN folder instead of the game archives
+  const navName = name
+  if (name === 'uefn') { fileSourceWant = 'uefn'; name = 'files' }
+  else if (name === 'files') fileSourceWant = 'game'
+  else if (fileSourceNow !== 'game') { fileSourceWant = 'game'; switchFileSource() }
   const prev = $('wrap').dataset.tab
   document.body.dataset.tab = name
-  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === name))
+  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === navName))
   if (prev !== name) {
     const pages = Array.from(document.querySelectorAll('.page'))
     swapActive(pages, p => p.id === 'page-' + name, !transitionsOn())
@@ -2323,15 +2391,42 @@ function setApiBars(p) {
   $('fileLoadS').textContent = Math.round(p) + '%'
 }
 
+// The Files loading screen is a real bar (like Fortnite Porting's): staged from the helper's status lines, or exact for a UEFN scan
+let ufBusy = false
+let fileLoadShown = 0
+let fileLoadTimer = 0
+let ufPct = 0
+function fileLoadTarget() {
+  if (ufBusy) return ufPct
+  if (fileBuilding) return Math.max(apiStagePct(fileBuildText || ''), 6)
+  return 35
+}
+function paintFileLoadBar(p) {
+  fileLoadShown = p
+  $('fileLoadBar').style.setProperty('--p', p + '%')
+  const label = ufBusy ? (fileBuildText || 'Scanning') : (fileBuilding && fileBuildText ? fileBuildText : 'Loading files')
+  $('fileLoadS').textContent = label + '  ' + Math.round(p) + '%'
+}
+function tickFileLoad() {
+  const target = Math.min(fileLoadTarget(), 97)
+  const next = fileLoadShown + Math.max((target - fileLoadShown) * 0.3, fileLoadShown < target ? 0.08 : 0)
+  paintFileLoadBar(Math.min(next, 97))
+}
 function paintFileLoad() {
   const apiWait = !apiOk && apiInfo.state === 'starting'
-  const on = apiWait || fileBuilding || fileReading
-  const det = apiWait && !fileBuilding && !fileReading
+  const busy = fileBuilding || fileReading
+  const on = apiWait || busy
+  const det = apiWait && !busy
   $('fileLoad').classList.toggle('show', on)
-  $('fileLoadDet').style.display = det ? '' : 'none'
-  $('fileLoadInd').style.display = det ? 'none' : ''
-  if (!on || det) return
-  $('fileLoadT').textContent = fileBuilding && fileBuildText ? fileBuildText : 'Loading Files'
+  $('fileLoadDet').style.display = ''
+  $('fileLoadInd').style.display = 'none'
+  if (!on || det) {
+    if (fileLoadTimer) { clearInterval(fileLoadTimer); fileLoadTimer = 0 }
+    if (!busy) fileLoadShown = 0
+    return
+  }
+  $('fileLoadDet').querySelector('.ld-t').textContent = ufBusy ? 'Loading UEFN Files' : 'Loading Files'
+  if (!fileLoadTimer) { fileLoadShown = 0; paintFileLoadBar(0); fileLoadTimer = setInterval(tickFileLoad, 120) }
 }
 
 let apiIdle = 'API: checking'
@@ -2377,6 +2472,7 @@ function syncToggleLabels() {
 function fillSettings() {
   $('setBridge').value = settings.bridge || ''
   $('setUnity').value = settings.unity || ''
+  $('setUnityProject').value = settings.unityProject || ''
   $('setFnp').value = settings.fnpPath || ''
   $('setAutoApi').checked = settings.autoStartApi !== false
   paintProfiles()
@@ -2502,39 +2598,27 @@ $('openFixed2').onclick = () => window.api.open(info.fixed)
 $('openCache2').onclick = () => window.api.open(info.cache)
 // News & Updates: one short list feeds the Home cards and the News & Updates tab
 const NEWS_DATE = 'Oct 24'
-const NEWS_FEATURED = { title: 'Latest release', sub: 'First-time setup, fuller How to Use, sign-in page, Rich Presence, mesh preview fix', date: 'Nov 10' }
+const NEWS_FEATURED = { title: 'Version 3', sub: 'UEFN Files tab, Export to Unity into your project, particle conversion report, much more accurate particles, models with real shaders', date: 'Dec 20' }
 const NEWS_ROWS = 3
 const NEWS = [
+  { tag: 'Files', date: 'Dec 20', title: 'UEFN Files tab', sub: 'Open your own folder of UEFN files.', body: 'The Files tab has a new UEFN Files entry. Pick a folder of uncooked UEFN assets, such as Fortnite content that was ported into UEFN, and the app scans it and shows it in the same Files layout: the folder tree, grid, search, filters, flat view, and the Preview and Properties viewers. Materials, particles, meshes, sounds and textures from that folder go through the same converters and exporters as the game files. After the scan, a pop-up counts everything your files refer to but the folder does not hold (missing project files, Fortnite game files and Unreal Engine files) and saves the full list as a text file. The refresh button picks a different folder.' },
+  { tag: 'Unity', date: 'Dec 20', title: 'Export to Unity goes into your project', sub: 'Pick your Unity project once.', body: 'App Settings has a new Unity Project setting. Pick the folder that holds your Assets folder and Export to Unity saves straight into Assets/Fortnite Unity Converter in that project. Textures, sounds and models go into their own Textures, Sounds and Models folders. Converted shaders, particles and blueprints are copied into Shaders, Particles and Blueprints with their textures, meshes and script libraries, so they are ready to use when you switch to Unity. The Export to Unity button also matches Fortnite Porting\'s export button now.' },
+  { tag: 'Particles', date: 'Dec 20', title: 'Particle conversion report', sub: 'See what is wrong with every particle.', body: 'Every particle conversion now saves a report next to the prefab. Each emitter gets a verdict (matches, approximate, inaccurate or not converted), a table comparing Unreal and Unity values for lifetime, spawn rate, burst size, particle count, size, simulation space, colour, renderers, starting speed, distance travelled, rotation and mesh spin, and a list of what could not be converted correctly. A full diagnostic log is saved beside it. The finished pop-up now shows a diagnosis under each particle: what differs from Unreal, most serious first. The full diagnosis is saved as a text file. It works from fixed rules, not an AI, so it only explains problems it has a rule for.' },
+  { tag: 'Particles', date: 'Dec 20', title: 'Much more accurate particles', sub: 'Fewer invisible and wrong particles.', body: 'More than 20 particle fixes. Particles that never die in Unreal now live on in Unity instead of stopping after the 6 second replay, and looping cycles such as wing flaps keep moving. Random per-particle motion keeps its spread. Mesh particles keep their spin, mirrored meshes are no longer flat or invisible, meshes keep their vertex colours, texture arrays keep every slice, and renderers that Unreal does not draw are left out. GPU emitters that only kept their GPU shader are added as disabled placeholders with the colour and size curves that are still stored, instead of playing a guessed effect. Convert your particles again to pick this up.' },
+  { tag: 'Model Viewer', date: 'Dec 20', title: 'Models with their real shaders and animations', sub: 'Preview meshes the way they look in game.', body: 'The Model Viewer now draws a model with its converted material shaders instead of plain grey, and shows a material report so you can see which slots were found. Animations play in the viewer, and the Files tab can export animations as .ueanim files for Blender.' },
+  { tag: 'Converter', date: 'Dec 20', title: 'Redesigned Converter, My Shaders and Fix Shaders', sub: 'Cleaner pages and the Porter inspector.', body: 'The Converter, My Shaders and Fix Shaders pages have a new layout, and converted shaders now come with the purple Porter inspector in Unity. The Converter Options gear moved next to the tabs it belongs to, and the three converter tabs sit in a short bar of their own.' },
+  { tag: 'Files', date: 'Dec 20', title: 'Fortnite 44.00 and a loading bar', sub: 'The file list loads with a progress bar.', body: 'Fortnite 44.00 files open again. The Files tab now loads the list in chunks and shows a progress bar with a percentage, in the same style as the start-up screen, instead of a spinning disc. Loading a UEFN folder shows exactly how many packages have been read. Loading the game files shows an estimated bar, because the game archives do not report how many files are left.' },
+  { tag: 'App', date: 'Dec 20', title: 'New buttons and a quieter layout', sub: 'Primary buttons look better.', body: 'The purple buttons used for Convert, Scan and Load have a new look with a soft gloss and glow that lifts on hover and sinks when pressed. There is also a Reduce Animations setting that stops the pulsing glow, blinking dots and hover fades.' },
   { tag: 'App', date: 'Nov 10', title: 'First-time setup', sub: 'A guided setup on the first launch.', body: 'The small welcome pop-up is now a full setup with seven steps: Welcome, Theme, Fortnite files, Unity, Sign in, Quick tour and All set. Every step can be skipped, and Run setup again on the How to Use page opens it any time. How to Use is also bigger now, with the five steps from material to Unity shader, shortcuts to each tab, a fixes section and the video.' },
   { tag: 'Account', date: 'Nov 10', title: 'Sign-in page and Rich Presence', sub: 'Matches Fortnite Porting\'s Account page.', body: 'After signing in with Discord, the browser now shows an Authentication Complete page and the app comes to the front. App Settings, Account has a Discord Rich Presence switch that shows what you are doing in the app on your Discord profile. It needs the Discord app open on your PC.' },
-  { tag: 'Fix', date: 'Nov 10', title: 'Some skeletal meshes could not preview', sub: 'Newer Nanite meshes now open.', body: 'Some newer creature meshes showed Could not preview this because their Nanite data could not be read. The app now skips that data and shows the normal mesh instead.' },
-  { tag: 'App', date: 'Nov 8', title: 'New How to Use page', sub: 'A video player that matches the app.', body: 'How to Use now starts with a short welcome and a summary of what the video shows, and the video sits right under it. The browser\'s plain player controls are replaced with controls in the app\'s own style: a play and pause button, the time, and a bar you can click to jump around. The Show welcome button brings back the first-run welcome pop-up. The video also pauses when you switch to another tab.' },
-  { tag: 'Settings', date: 'Nov 8', title: 'Settings regrouped', sub: 'Related settings now sit together.', body: 'The Application page in App Settings is now grouped as General, Files, Preview, Display, Audio, Updates and Advanced. Default Export Location moved up next to the Assets Folder instead of sitting alone under Loading. Check for Updates and Version are together under Updates, and the Developer and Experimental switches are under Advanced. No setting was removed or changed.' },
-  { tag: 'Updates', date: 'Nov 8', title: 'Version numbers and release notes', sub: 'Next version is 2.1.0, notes list real changes.', body: 'Version numbers were counting up as 2.0.97, 2.0.98 and so on. The release after 2.0.99 is now 2.1.0, then 2.1.1 and up, so the number stays short. Release notes shown in the update pop-up are now written by hand for each release, and only fall back to the list of changes when none were written. The vague line Small fixes and improvements is gone.' },
-  { tag: 'Particles', title: 'Baked particle fixes', sub: 'Blueprints bake, cleaner inspector.', body: 'The Blueprint Converter now follows Bake Scripts in Converter Options, so its particles are played from baked replays. The Baked Particle System inspector follows the Unity Particle System layout: Main, then the modules in Unity\'s order, then Renderer and Data, and it hides controls that do nothing for that kind (lights have no size or rotation, ribbons no rotation). Light falloff now uses the baked exponent. A baked mesh with a missing material no longer shifts the other materials, and materials the export has no path for are listed when the conversion finishes.' },
-  { tag: 'Converter', title: 'Converter Options', sub: 'Export Options is now Converter Options.', body: 'Export Options is now Converter Options. Bake Scripts moved there from the Particle Converter tab, next to Fix Problems and Compile in Unity. The new gear at the right of the Converter tab opens it. The text in the Converter tab is shorter too.' },
-  { tag: 'Particles', title: 'Edit baked particles', sub: 'The particle player now looks like Unity\'s.', body: 'The baked particle player has a Unity Particle System style inspector: a Main module (start lifetime, speed, size, rotation, colour, gravity modifier, simulation space, seed) and modules with on/off boxes for Shape, Velocity, Force, Color, Size, Opacity, Rotation, Noise and Simulation. GPU emitters are now baked from their CPU scripts when the game files keep them. The Particle tab switch is now a small Bake Scripts toggle.' },
-  { tag: 'Particles', title: 'Missing meshes and long paths', sub: 'Every mesh exports; deep paths no longer crash.', body: 'A mesh renderer that lists several meshes only had its first one exported, so the others showed as missing in Unity (SM_CubeGrowth_Particle_02, SM_LightningBolt_X1000_Simple and similar). Every listed mesh is exported now. A shader whose file path passed Windows 260 characters crashed the conversion and left its baked sprites on the default material; it is written now, with a warning if the path is long enough that Unity may refuse it. Emitters whose particles were all born too late to finish their life now trigger the longer replay for curves over age, and base materials no longer warn about missing instance data.' },
-  { tag: 'Particles', title: 'Unity console fixes', sub: 'Decals compile, no duplicate menu.', body: 'The decal projection shader failed to compile in Unity (invalid subscript xy), so decals fell back to flat quads. It compiles now. The particle scripts no longer add two menu items with the same name, and an unused field warning is gone. Convert again to get the fixed scripts.' },
-  { tag: 'Particles', title: 'Particle curves over age', sub: 'Long-lived particles keep their curves.', body: 'Emitters whose particles live longer than the replay, such as IdleCubes (5 to 7 seconds), had too few finished particles to read their colour and Dynamic Parameter curves. The converter now plays the system again for longer, only to read those curves, so the curves over age come from many particles. The baked replay keeps its length.' },
-  { tag: 'Particles', title: 'Particles play in the editor', sub: 'Baked particles animate outside play mode.', body: 'Ribbons, lights, decals and sprites that are played from a baked replay now animate in the Unity editor while the prefab sits in a scene, not only in play mode. Billboards face the Scene view camera. Nothing the player creates in the editor is saved into your scene or prefab.' },
-  { tag: 'Particles', title: 'Separate Particle Converter', sub: 'Its own engine, scripts and folder.', body: 'The Particle Converter now saves into Particle Conversions and builds its prefabs with its own Unity scripts, so it can sit in a project next to Blueprint Conversions. Colour and Dynamic Parameter curves that were coming out empty are read again, and emitters whose curves cannot be read now say so in the notes.\n\nThis needs the Unity Editor to be found (App Settings, Installation) to build the prefab for you. Without it, the prefab is built when you copy the folder into your project.' },
-  { tag: 'Settings', title: 'Installation profiles', sub: 'Keep a profile for each Fortnite build.', body: 'App Settings, Installation now has profiles. Make one for the game you have installed and others for older builds, then pick the active one and press Reload. Each profile has its own archive folder, version, encryption keys, mappings file, game language and Nanite and bundle switches. Custom profiles can fetch the keys and mappings for a version for you. Right-click a profile to duplicate or delete it, and drag to reorder.\n\nLatest (On-Demand) is listed but not available yet; Reload tells you so.' },
-  { tag: 'Updates', title: 'Live update checks', sub: 'New versions show up within a minute.', body: 'While the app is open it now looks for a new version every 30 seconds, so you do not have to click Check now. It only asks GitHub for the latest version number, and does the full check once a newer one exists. The Check for updates switch still turns this off.' },
-  { tag: 'Settings', title: 'Cleaner pop-ups', sub: 'Confirmations now match the app.', body: 'Clearing the cache, resetting settings and restarting now ask in a pop-up that matches the app instead of a plain Windows box. The color swatches in Customizability are also easier to see. The AI Helper has been removed.' },
-  { tag: 'Blueprint', title: 'Prefab built for you', sub: 'Unity builds it in the background.', body: 'When a Blueprint finishes converting, the app now opens Unity in the background with no window, builds the prefab in a separate project, and saves the prefab, its materials and their .meta files in the Blueprint Conversions folder. The finished popup appears after Unity is done, and the links to textures and shaders survive when you copy the folder into your project.\n\nThis needs the Unity Editor to be found (App Settings, Installation). Without it, the prefab is built when you copy the folder into your project, as before.' },
-  { tag: 'Check Shaders', title: 'Fixed Conversions', sub: 'Fixes go to copies, not your originals.', body: 'Check Shaders no longer changes your shaders and no longer writes .bak files. Fixes are made on copies in the new Fixed Conversions folder inside Documents\\Fortnite Unity Converter, next to each shader\'s textures.\n\nWith Compile in Unity on, it compiles, fixes and compiles again until Unity reports no errors or no fix applies, and lists what it could not fix. It also fixes more kinds of errors: too many interpolators in unlit shaders, properties Unity does not know, duplicate declarations and loops Unity cannot unroll.' },
-  { tag: 'Settings', title: 'Customizability', sub: 'Make the app look the way you like.', body: 'App Settings has a new Customizability tab. The theme and every colour moved there, and you can now change corner roundness, UI scale, text size, spacing and the font. Reset puts everything back to the theme\'s defaults.' },
   { tag: 'Blueprint', title: 'Props, lights, sounds and particles', sub: 'Convert more than sky domes.', body: 'The Blueprint Converter now builds prefabs for props such as the Reboot Van: its meshes and materials, headlights, every sound cue with its volume, pitch, looping and distance falloff, and its Niagara particle systems as Unity particle systems. Sounds are exported as WAV files into the Blueprint folder. Copy Blueprint Conversions into your Unity project and Unity builds the prefab by itself. Sky domes work as before.' },
   { tag: 'Converter', title: 'One Converter tab', sub: 'Shader, Particle and Blueprint in one place.', body: 'The three converters now live in a single Converter tab. Pick Shader Converter, Particle Converter or Blueprint Converter with the buttons at the top. Sending files from the Files tab opens the right one for you.' },
-  { tag: 'Converter', title: 'Finished popups', sub: 'See where your files went.', body: 'When a conversion finishes, a popup now shows the folder each result was saved in, with a button to open it. This now works for Blueprints too, not only shaders and particles.' },
-  { tag: 'Sky Dome', title: 'Better sky and clouds', sub: 'Clouds keep their colour through the day.', body: 'Sky dome clouds now use a lower default exposure so they keep their colour as the time of day changes instead of washing out to white, and characters pick up less of the sky tint. Reconvert your sky Blueprint to get the new shaders.' },
-  { tag: 'Settings', title: 'Clear cache', sub: 'Free up space in one click.', body: 'App Settings has a new Conversion Cache section that shows how much space the cache uses and a Clear cache button. It only clears the cache, your converted shaders, particles and Blueprints are kept.' },
-  { tag: 'Performance', title: 'Faster and smoother', sub: 'Quicker texture downloads, no freezing.', body: 'Textures now download and convert several at a time, so converting a shader with many textures finishes sooner. The app no longer reads files on its main thread, so it opens faster and does not freeze or show Not Responding while the Files list, shader list or previews load.' },
-  { tag: 'News', title: 'Rotating pictures', sub: 'Pictures change every 10 seconds.', body: 'The pictures on the Home cards and the News & Updates tab are real Fortnite loading screens picked at random. They change every 10 seconds, never repeat on screen at the same time, and are positioned so faces and heads stay in view.' },
-  { tag: 'Files', title: 'Icons', sub: 'Icons keep loading and meshes get a picture.', body: 'Texture and model icons in the Files tab that failed to load are tried again automatically. Static and skeletal meshes show a rendered picture of the mesh as their icon.' },
+  { tag: 'Particles', title: 'Separate Particle Converter', sub: 'Its own engine, scripts and folder.', body: 'The Particle Converter now saves into Particle Conversions and builds its prefabs with its own Unity scripts, so it can sit in a project next to Blueprint Conversions. Colour and Dynamic Parameter curves that were coming out empty are read again, and emitters whose curves cannot be read now say so in the notes.\n\nThis needs the Unity Editor to be found (App Settings, Installation) to build the prefab for you. Without it, the prefab is built when you copy the folder into your project.' },
+  { tag: 'Settings', title: 'Installation profiles', sub: 'Keep a profile for each Fortnite build.', body: 'App Settings, Installation now has profiles. Make one for the game you have installed and others for older builds, then pick the active one and press Reload. Each profile has its own archive folder, version, encryption keys, mappings file, game language and Nanite and bundle switches. Custom profiles can fetch the keys and mappings for a version for you. Right-click a profile to duplicate or delete it, and drag to reorder.\n\nLatest (On-Demand) is listed but not available yet; Reload tells you so.' },
   { tag: 'Updates', title: 'Updates inside the app', sub: 'Update without leaving the app.', body: 'When a new version is out, a popup shows what changed, how big it is and which version you have. The update downloads inside the app with a progress bar, is checked, and the app restarts into the new version. If a conversion is running you are warned first.' },
-  { tag: 'Settings', title: 'Check for updates', sub: 'Turn checks on or off, or check now.', body: 'App Settings has a Check for Updates switch and a Check now button that tells you if you are up to date. A check that fails, for example when you are offline, is tried again a few minutes later.' },
+  { tag: 'Settings', title: 'Customizability', sub: 'Make the app look the way you like.', body: 'App Settings has a new Customizability tab. The theme and every colour moved there, and you can now change corner roundness, UI scale, text size, spacing and the font. Reset puts everything back to the theme\'s defaults.' },
+  { tag: 'Blueprint', title: 'Prefab built for you', sub: 'Unity builds it in the background.', body: 'When a Blueprint finishes converting, the app now opens Unity in the background with no window, builds the prefab in a separate project, and saves the prefab, its materials and their .meta files in the Blueprint Conversions folder. The finished popup appears after Unity is done, and the links to textures and shaders survive when you copy the folder into your project.\n\nThis needs the Unity Editor to be found (App Settings, Installation). Without it, the prefab is built when you copy the folder into your project, as before.' },
+  { tag: 'Check Shaders', title: 'Fixed Conversions', sub: 'Fixes go to copies, not your originals.', body: 'Check Shaders no longer changes your shaders and no longer writes .bak files. Fixes are made on copies in the new Fixed Conversions folder inside Documents\\Fortnite Unity Converter, next to each shader\'s textures.\n\nWith Compile in Unity on, it compiles, fixes and compiles again until Unity reports no errors or no fix applies, and lists what it could not fix. It also fixes more kinds of errors: too many interpolators in unlit shaders, properties Unity does not know, duplicate declarations and loops Unity cannot unroll.' },
   { tag: 'Model Viewer', title: 'Meshes and textures', sub: 'Meshes open with their textures.', body: 'A mesh that used to fail with "Mesh has no LOD data" now opens. Meshes open with their diffuse, normal and specular textures for every material layer, and slots with no texture use default values.' }
 ]
 let screensP = null
@@ -2912,6 +2996,16 @@ $('browseArchive').onclick = async () => {
 $('browseUnity').onclick = async () => {
   const p = await window.api.pickUnity()
   if (p) { $('setUnity').value = p; saveTexts() }
+}
+$('browseUnityProject').onclick = async () => {
+  const r = await window.api.pickUnityProject()
+  if (!r) return
+  if (!r.valid) {
+    showNotice({ title: 'Not a Unity project', body: 'That folder has no Assets folder, so it does not look like a Unity project. Pick the folder that holds Assets and ProjectSettings.', noRetry: true, info: true })
+    return
+  }
+  $('setUnityProject').value = r.path
+  saveTexts()
 }
 $('setUseExports').onchange = () => {
   $('setExports').disabled = $('browseExports').disabled = !$('setUseExports').checked
@@ -3296,12 +3390,13 @@ const saveTexts = () => {
     await saveSetting({
       bridge: $('setBridge').value.trim() || 'http://localhost:24320',
       unity: $('setUnity').value.trim(),
+      unityProject: $('setUnityProject').value.trim(),
       fnpPath: $('setFnp').value.trim()
     })
     pollBridge()
   }, 450)
 }
-;['setBridge', 'setUnity', 'setFnp'].forEach(id => { $(id).oninput = saveTexts })
+;['setBridge', 'setUnity', 'setUnityProject', 'setFnp'].forEach(id => { $(id).oninput = saveTexts })
 function applyDev() {
   const on = !!$('setDev').checked
   $('navDev').style.display = on ? '' : 'none'
@@ -3316,7 +3411,7 @@ $('setExperimental').onchange = () => { applyExp(); saveSetting({ showExperiment
 async function confirmExperimental(id, key, name) {
   const box = $(id)
   const m = EXP_INFO[key === 'expParticle' ? 'particle' : 'blueprint']
-  if (box.checked && !(await askExperimental(m.name, m.what))) {
+  if (box.checked && !(await askExperimental(m.name, m.what, m.note))) {
     box.checked = false
     syncToggleLabels()
     return
@@ -3679,6 +3774,7 @@ function pathNoExt(p) {
 
 function toObjectPath(p) {
   const parts = p.slice(1).replace(/\.[^./]+$/, '').split('/')
+  if (fileSourceNow === 'uefn') return parts.length < 2 ? '' : '/' + parts.join('/') + '.' + parts[parts.length - 1]
   if (parts.length < 3) return ''
   const first = parts[0].toLowerCase()
   const second = parts[1].toLowerCase()
@@ -3707,12 +3803,14 @@ let fileInfoShown = false
 function renderFileInfo(extra) {
   let text = ''
   if (extra) text = extra
+  else if (fileSourceNow === 'uefn') text = ufBusy ? 'Scanning the UEFN folder...' : fileState.count ? '' : 'No UEFN folder yet. Use Browse to pick one.'
   else if (!fileState.helper) text = 'The file browser was not included in this build. It needs the .NET 10 SDK installed when the app is built.'
   else if (!fileState.archive) text = 'Fortnite was not found. Set the game archive folder under Settings, then Game API.'
   else if (!fileState.count) text = 'There is no file list yet. Press Refresh to read your Fortnite install.'
   if (text) { setStatus(text); fileInfoShown = true }
   else if (fileInfoShown) { setStatus(apiIdle); fileInfoShown = false }
-  $('fileRebuild').disabled = fileBuilding || !fileState.helper || !fileState.archive
+  $('fileRebuild').disabled = fileSourceNow === 'uefn' ? ufBusy : fileBuilding || !fileState.helper || !fileState.archive
+  $('fileRebuild').title = fileSourceNow === 'uefn' ? 'Pick a UEFN folder to load' : 'Re-read the Fortnite install'
   $('fileQuery').disabled = !fileState.count
   $('fileKind').disabled = !fileState.count
   $('fileKindBtn').disabled = !fileState.count
@@ -4261,6 +4359,7 @@ function jumpTo(path) {
 async function openFiles() {
   fileReading = true
   paintFileLoad()
+  await switchFileSource()
   fileState = await window.api.filesInfo()
   fileBuilding = !!fileState.building
   renderFileInfo()
@@ -4272,6 +4371,10 @@ async function openFiles() {
   fileReading = false
   paintFileLoad()
   goDir(fileDir, { keep: true })
+  if (fileSourceNow === 'uefn') {
+    paintUefnEmpty()
+    return
+  }
   if (!fileState.count && fileState.helper && fileState.archive && !fileBuilding && !filesAutoBuilt) {
     filesAutoBuilt = true
     rebuildFiles()
@@ -4660,7 +4763,7 @@ $('suNext').onclick = () => suGo(1)
 $('suBack').onclick = () => suGo(-1)
 $('suSkip').onclick = () => suClose(false)
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('setup').classList.contains('open')) suClose(false) })
-$('fileRebuild').onclick = rebuildFiles
+$('fileRebuild').onclick = () => (fileSourceNow === 'uefn' ? ufBrowse() : rebuildFiles())
 $('fileBack').onclick = goBack
 $('fileFwd').onclick = goForward
 $('fileUp').onclick = () => {
@@ -4857,15 +4960,34 @@ async function runExportSelected() {
       return !it.cls && it.type === 'Other'
     }
     const routed = paths.filter(pth => convertKindOf(pth) !== 'shader')
-    const mats = paths.filter(pth => convertKindOf(pth) === 'shader' && isMat(pth))
-    const skipped = paths.length - mats.length - routed.length
+    const rest = paths.filter(pth => convertKindOf(pth) === 'shader')
+    const mats = rest.filter(isMat)
+    const plain = rest.filter(pth => !isMat(pth) && ['texture', 'sound', 'model'].includes(exportKindFor(fileItems.get('f|' + pth))))
+    const skipped = paths.length - mats.length - routed.length - plain.length
+    if (!settings.unityProject) {
+      showNotice({ title: 'Pick your Unity project', body: 'Export to Unity saves into your Unity project. Set Unity Project under App Settings, Application, Files, then try again.', noRetry: true, info: true })
+      return
+    }
     if (mats.length || routed.length) convertSelected(mats.concat(routed))
+    if (plain.length) {
+      exportCancelled = false
+      setExportBusy(true)
+      try {
+        for (const k of ['texture', 'sound', 'model']) {
+          const group = plain.filter(pth => exportKindFor(fileItems.get('f|' + pth)) === k)
+          if (group.length && !exportCancelled) await runExport(k, group, { unity: true })
+        }
+      } catch (e) {
+        setStatus('The export failed: ' + (e && e.message ? e.message : e))
+      } finally {
+        setExportBusy(false)
+      }
+    }
     if (skipped) {
       showNotice({
         title: 'Not available for Unity yet',
-        body: (mats.length ? skipped + ' of the selected files can\'t be converted to Unity and were skipped. ' : '') +
-          'This currently is not available for a conversion to Unity. This will be added in future updates. ' +
-          'Switch Export to to Assets Folder or Custom Folder to export textures, sounds, meshes, raw assets and more.',
+        body: skipped + ' of the selected files (animations, curves and other raw assets) can\'t be exported to Unity yet and were skipped. ' +
+          'Switch Export to Assets Folder or Custom Folder to export those.',
         noRetry: true
       })
     }
@@ -4945,10 +5067,11 @@ async function runExport(kind, paths, opts) {
   const text = 'Exporting ' + paths.length + ' ' + EXPORT_LABEL[kind] + '...'
   setStatus(text)
   setStatus(text)
-  const res = await window.api.exportRun({ kind, paths, dir: opts && opts.dir ? opts.dir : '', direct: !!(opts && opts.direct) })
+  const res = await window.api.exportRun({ kind, paths, dir: opts && opts.dir ? opts.dir : '', direct: !!(opts && opts.direct), unity: !!(opts && opts.unity) })
   if (!res.ok) {
     const msg = res.error === 'no-helper'
       ? 'The game files are not available. Check the game archive folder under Settings, then Game API.'
+      : res.error === 'no-unity-project' ? 'Set Unity Project in App Settings first. It needs the folder that holds Assets.'
       : res.error === 'busy' ? 'An export is already running.' : 'Nothing to export.'
     setStatus(msg)
     return res
@@ -5202,6 +5325,76 @@ $('spSkip').onclick = () => {
 }
 
 init().then(runStartup)
+
+// ---- UEFN Files: the Files tab reading a folder of loose uncooked files instead of the game archives
+let fileSourceWant = 'game'
+let fileSourceNow = 'game'
+async function switchFileSource() {
+  if (fileSourceWant === fileSourceNow) return
+  const r = await window.api.filesSource(fileSourceWant)
+  fileSourceNow = r && r.source ? r.source : fileSourceWant
+  fileKids = new Map()
+  fileOpen = new Set([''])
+  fileHist = ['']
+  fileHistAt = 0
+  fileDir = ''
+  fileSel.clear()
+  fileVfsSel.clear()
+  fileAnchor = -1
+  $('fileVfsWrap').style.display = fileSourceNow === 'uefn' ? 'none' : ''
+  if (fileSourceNow === 'uefn' && r && r.folder && !$('uefnPath').value) { $('uefnPath').value = r.folder; $('uefnRecent').textContent = 'Last folder used. Press Load to open it again.' }
+  paintUefnEmpty()
+}
+function paintUefnEmpty() {
+  $('uefnEmpty').classList.toggle('show', fileSourceNow === 'uefn' && !fileState.count && !ufBusy)
+}
+$('uefnBrowse').onclick = () => ufBrowse()
+$('uefnLoad').onclick = () => {
+  const p = $('uefnPath').value.trim()
+  if (!p) { $('uefnRecent').textContent = 'Type or browse to a folder first.'; return }
+  ufScan(p)
+}
+$('uefnPath').onkeydown = e => { if (e.key === 'Enter') $('uefnLoad').onclick() }
+async function ufBrowse() {
+  if (ufBusy) return
+  const p = await window.api.uefnPick()
+  if (p) { $('uefnPath').value = p; ufScan(p) }
+}
+async function ufScan(folder) {
+  ufBusy = true
+  ufPct = 0
+  fileBuilding = true
+  fileBuildText = 'Scanning'
+  paintUefnEmpty()
+  paintFileLoad()
+  renderFileInfo()
+  const res = await window.api.uefnScan(folder)
+  paintFileLoadBar(100)
+  ufBusy = false
+  fileBuilding = false
+  paintFileLoad()
+  if (!res || !res.ok) { renderFileInfo(); paintUefnEmpty(); showNotice({ title: "Couldn't load the folder", body: (res && res.error) || 'The scan failed.', retry: () => ufScan(folder) }); return }
+  fileState = await window.api.filesInfo()
+  renderFileInfo()
+  paintUefnEmpty()
+  fileKids = new Map()
+  fileOpen = new Set([''])
+  fileHist = ['']
+  fileHistAt = 0
+  fileDir = ''
+  goDir('')
+  setStatus(res.scan.total + ' packages found' + (res.scan.redirectors ? ', ' + res.scan.redirectors + ' empty redirectors skipped' : ''))
+  const mi = res.missing
+  if (mi && (mi.unique.project || mi.unique.game || mi.unique.engine)) {
+    showNotice({
+      title: 'Some files your folder refers to are missing',
+      body: 'Your files refer to ' + mi.unique.project + ' project file' + (mi.unique.project === 1 ? '' : 's') + ' that are not in the folder, ' + mi.unique.game + ' Fortnite game file' + (mi.unique.game === 1 ? '' : 's') + ' (they come from your Fortnite install) and ' + mi.unique.engine + ' Unreal Engine file' + (mi.unique.engine === 1 ? '' : 's') + '. The full list is saved here:\n' + mi.file,
+      noRetry: true,
+      info: true
+    })
+  }
+}
+window.api.onUefnProgress(p => { if (ufBusy) { ufPct = p.total ? p.done * 100 / p.total : 0; fileBuildText = 'Scanning ' + p.done + ' of ' + p.total; paintFileLoad() } })
 </script>
 </body>
 </html>

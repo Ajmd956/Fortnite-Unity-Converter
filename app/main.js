@@ -35,6 +35,8 @@ const os = require('os')
 const net = require('net')
 const { spawn, spawnSync } = require('child_process')
 const store = require('./store')
+const uefn = require('./uefn')
+const diagnose = require('./diagnose')
 const { createUpdater, wasUpdated, compareVersions: compareReleaseVersions } = require('./updater')
 
 let publicBuild = true
@@ -383,6 +385,17 @@ function versionArgs() {
 
 let noGameReason = ''
 
+// The UEFN folder (loose uncooked files) is mounted in the helper beside the game archives.
+let uefnScan = null
+let looseMounted = ''
+function looseArgs() {
+  const folder = (uefnScan && uefnScan.folder) || settings.uefnFolder || ''
+  if (!folder || !fs.existsSync(folder)) { looseMounted = ''; return [] }
+  const roots = ((uefnScan && uefnScan.roots) || settings.uefnRoots || []).join(',')
+  looseMounted = folder + '|' + roots
+  return roots ? ['--loose', folder, '--loose-roots', roots] : ['--loose', folder]
+}
+
 function startTypeServer() {
   if (typeServerReady) return typeServerReady
   const helper = helperPath()
@@ -401,7 +414,7 @@ function startTypeServer() {
     setApi('starting', 'Starting')
     noGameReason = ''
     try {
-      child = spawn(helper, ['--serve', '--archive', archive || '', '--cache', gameDir, '--port', String(bridgePort()), ...versionArgs()], { windowsHide: true })
+      child = spawn(helper, ['--serve', '--archive', archive || '', '--cache', gameDir, '--port', String(bridgePort()), ...versionArgs(), ...looseArgs()], { windowsHide: true })
     } catch (e) {
       setApi('off', '')
       finish(false)
@@ -1285,7 +1298,39 @@ ipcMain.handle('game:reload', async () => {
   return { ok: true }
 })
 
+// The Files tab reads one index at a time: the game archives, or the scanned UEFN folder
+let fileSource = 'game'
+let gameHold = null
+async function applyUefnIndex() {
+  const r = uefnScan
+  const lines = r ? r.items.map(it => '/' + r.folderName + '/' + it.rel.replace(/\\/g, '/')) : []
+  const index = lines.map((p, i) => {
+    const cls = r.items[i].cls
+    if (cls && cls !== 'Other') typeCache.set(p, cls)
+    return { p, l: p.toLowerCase(), k: typeOf(p), v: -1 }
+  })
+  fileIndex = r ? index : []
+  fileDirs = await buildDirs(lines, null)
+  fileContainers = []
+  fileBuiltAt = Date.now()
+}
+ipcMain.handle('files:source', async (_e, src) => {
+  src = src === 'uefn' ? 'uefn' : 'game'
+  if (src === fileSource) return { source: fileSource, folder: settings.uefnFolder || '' }
+  if (src === 'uefn') {
+    gameHold = { fileIndex, fileDirs, fileContainers, fileBuiltAt }
+    fileSource = 'uefn'
+    await applyUefnIndex()
+  } else {
+    fileSource = 'game'
+    if (gameHold) { fileIndex = gameHold.fileIndex; fileDirs = gameHold.fileDirs; fileContainers = gameHold.fileContainers; fileBuiltAt = gameHold.fileBuiltAt }
+    gameHold = null
+  }
+  return { source: fileSource, folder: settings.uefnFolder || '' }
+})
+
 ipcMain.handle('files:info', async () => {
+  if (fileSource === 'uefn') return { helper: fs.existsSync(helperPath()), archive: 'uefn', count: fileIndex ? fileIndex.length : 0, containers: 0, builtAt: fileBuiltAt, building: false }
   if (!fileIndex && fs.existsSync(pathsFile)) await ensureIndex()
   return {
     helper: fs.existsSync(helperPath()),
@@ -1813,6 +1858,7 @@ ipcMain.handle('engine:convert', async (_e, payload) => {
   const lost = made.filter(r => r.missing && r.missing.length)
   for (const r of lost) send('engine:log', '\n' + r.name + ': ' + r.missing.length + ' material' + (r.missing.length === 1 ? '' : 's') + ' not converted (' + r.missing.join(', ') + '). Those parts draw with the fallback shader in Unity.\n')
   send('engine:log', '\nfinished: ' + converted + ' of ' + attempted + ' converted\n')
+  if (made.length) mirrorToUnity(made, conversionsDir, 'Shaders')
   if (made.length) send('convert:done', { shaders: made, total: attempted })
   if (!made.length && !stopped) {
     const notice = noticeFor(kinds)
@@ -2128,7 +2174,7 @@ async function buildBlueprintPrefabs(made, outDir, rootName) {
     if (stopped) return built
     const lines = tail().split(/\r?\n/)
     for (const line of lines) {
-      if (/^Porter:|^\[extractor\]|^Shader error in |^(DIAG|COMPARE|STREAMS|UNVERIFIED|LIGHT|DECAL|SPARK|SPIN|CHECK|NOT APPLIED|APPROX|DEFAULT|FACING|MISSING|SHAPE|STATE|UNSUPPORTED) /.test(line)) send('engine:log', line + '\n')
+      if (/^Porter:|^\[extractor\]|^Shader error in |^(REPORT|DIAG|COMPARE|STREAMS|UNVERIFIED|LIGHT|DECAL|SPARK|SPIN|CHECK|NOT APPLIED|APPROX|DEFAULT|FACING|MISSING|SHAPE|STATE|UNSUPPORTED) /.test(line)) send('engine:log', line + '\n')
     }
     if (!fs.existsSync(verdictFile)) {
       const errors = lines.filter(l => /error CS\d+/.test(l)).slice(0, 8)
@@ -2202,6 +2248,9 @@ async function runPropQueue(paths, payload, flag, outDir, rootName) {
     send('engine:log', '\n[' + (i + 1) + '/' + queue.length + '] ' + queue[i] + (i >= paths.length ? ' (linked from another Blueprint)' : '') + '\n')
     const args = ['--bridge', settings.bridge, flag, queue[i], '--out', outDir, '--scripts', scripts]
     if (payload.name && i === 0 && paths.length === 1) args.push('--name', payload.name)
+    // Was this one converted before? The converter then updates that folder in place, so the files keep their Unity ids
+    const guess = (payload.name && i === 0 && paths.length === 1) ? payload.name : queue[i].split('.')[0].split('/').pop()
+    const existed = !!guess && fs.existsSync(path.join(outDir, guess))
     const res = await runEngine(args)
     if (i < paths.length && /^note: .* holds no meshes or materials/m.test(res.output)) {
       for (const lm of res.output.matchAll(/^linked: (.+)$/gm)) {
@@ -2223,7 +2272,7 @@ async function runPropQueue(paths, payload, flag, outDir, rootName) {
     const specFile = path.join(bdir, nm[1] + (isProp ? '.propspec.json' : '.blueprint.json'))
     if (!fs.existsSync(specFile)) continue
     converted++
-    const row = { name: nm[1], shader: specFile, dir: bdir, kind: flag === '--particle-system' ? 'particles' : 'blueprint', missing: [] }
+    const row = { name: nm[1], shader: specFile, dir: bdir, kind: flag === '--particle-system' ? 'particles' : 'blueprint', missing: [], existed }
     made.push(row)
     for (const mm of res.output.matchAll(/^note: no path for material (\S+),/gm)) {
       if (!row.missing.includes(mm[1])) row.missing.push(mm[1])
@@ -2340,6 +2389,7 @@ async function runPropQueue(paths, payload, flag, outDir, rootName) {
   }
   busy = false
   send('engine:state', { running: false, label: '' })
+  if (made.length) mirrorToUnity(made, outDir, rootName === 'Particle Conversions' ? 'Particles' : 'Blueprints')
   if (made.length) send('convert:done', { shaders: made, total: queue.length, built: builtAll })
   send('engine:log', '\nfinished: ' + converted + ' of ' + queue.length + ' converted\n' + (converted ? (builtAll ? 'The prefab is already built. Copy the ' + rootName + ' folder into your Unity project\'s Assets.\n' : (rootName === 'Particle Conversions' ? 'The prefab was not built, see the messages above. No scripts were added to the ' + rootName + ' folder.\n' : 'Copy the ' + rootName + ' folder into your Unity project\'s Assets. Unity builds the prefab by itself.\n')) : ''))
   if (!converted && !stopped) {
@@ -3399,6 +3449,43 @@ ipcMain.handle('preview:clearCache', () => {
   return { ok: true }
 })
 
+// Export to Unity: everything goes into <Unity project>/Assets/Fortnite Unity Converter, sorted into folders
+const UNITY_FOLDER = 'Fortnite Unity Converter'
+const UNITY_DIRS = { texture: 'Textures', sound: 'Sounds', model: 'Models' }
+function unityFolderNow() {
+  const proj = String(settings.unityProject || '').trim()
+  if (!proj || !fs.existsSync(path.join(proj, 'Assets'))) return ''
+  const dir = path.join(proj, 'Assets', UNITY_FOLDER)
+  fs.mkdirSync(dir, { recursive: true })
+  return dir
+}
+
+// Copy finished conversions (and the shared script folders next to them) into the Unity project
+function mirrorToUnity(rows, outRoot, sub) {
+  try {
+    const base = unityFolderNow()
+    if (!base) {
+      if (settings.unityProject) send('engine:log', '\nNot copied into Unity: the Unity Project in App Settings has no Assets folder (' + settings.unityProject + ')\n')
+      return
+    }
+    const dest = path.join(base, sub)
+    fs.mkdirSync(dest, { recursive: true })
+    let n = 0
+    for (const r of rows || []) {
+      if (!r || !r.dir || !fs.existsSync(r.dir)) continue
+      fs.cpSync(r.dir, path.join(dest, path.basename(r.dir)), { recursive: true, force: true })
+      n++
+    }
+    for (const extra of ['Shared', 'Editor']) {
+      const src = path.join(outRoot, extra)
+      if (n && fs.existsSync(src)) fs.cpSync(src, path.join(dest, extra), { recursive: true, force: true })
+    }
+    if (n) send('engine:log', '\nCopied ' + n + ' converted folder(s) into your Unity project: ' + dest + '\n')
+  } catch (e) {
+    send('engine:log', '\nCould not copy into the Unity project: ' + (e && e.message ? e.message : e) + '\n')
+  }
+}
+
 const EXPORT_DIRS = { raw: 'Raw', json: 'JSON', texture: 'Textures', sound: 'Sounds', model: 'Models', anim: 'Animations' }
 let exporting = false
 let exportStop = false
@@ -3466,10 +3553,13 @@ ipcMain.handle('export:run', async (_e, payload) => {
   try {
     const up = await startTypeServer()
     if (!up) return { ok: false, error: 'no-helper' }
-    const base = payload.dir && typeof payload.dir === 'string' && path.isAbsolute(payload.dir) ? payload.dir : exportDirNow()
+    const unityBase = payload.unity ? unityFolderNow() : ''
+    if (payload.unity && !unityBase) return { ok: false, error: 'no-unity-project' }
+    const base = unityBase || (payload.dir && typeof payload.dir === 'string' && path.isAbsolute(payload.dir) ? payload.dir : exportDirNow())
     // Custom folder: every file goes straight into the chosen folder.
     // Regular export: each file goes into the same folder path it has in the game files.
     const outFor = p => {
+      if (unityBase) return path.join(base, UNITY_DIRS[kind] || EXPORT_DIRS[kind])
       if (payload.direct) return base
       const segs = p.split('/').filter(s => s && s !== '.' && s !== '..' && !/[<>:"|?*]/.test(s))
       segs.pop()
@@ -3551,6 +3641,57 @@ ipcMain.handle('dialog:files', async () => {
   return r.canceled ? [] : r.filePaths
 })
 
+
+// ---- UEFN Files tab: a folder of loose uncooked files, sorted into shaders, particles, meshes, sounds and textures
+function uefnPublic(r) {
+  if (!r) return null
+  return Object.assign({}, r, { items: r.items.map(it => Object.assign({}, it, { path: uefn.assetPath(r, it) })) })
+}
+
+ipcMain.handle('uefn:pick', async () => {
+  const r = await dialog.showOpenDialog(win, { properties: ['openDirectory'], defaultPath: settings.uefnFolder || undefined })
+  return r.canceled || !r.filePaths.length ? '' : r.filePaths[0]
+})
+
+ipcMain.handle('uefn:scan', async (_e, folder) => {
+  folder = String(folder || settings.uefnFolder || '').trim()
+  if (!folder || !fs.existsSync(folder) || !fs.statSync(folder).isDirectory()) return { ok: false, error: 'Pick a folder that exists first.' }
+  try {
+    const result = await uefn.scan(folder, (done, total) => send('uefn:progress', { done, total }))
+    uefnScan = result
+    // Niagara systems are told apart by name; a system that is named some other way is registered here so the converter accepts it
+    for (const it of result.items) if (it.cls === 'NiagaraSystem') typeCache.set(uefn.assetPath(result, it), 'NiagaraSystem')
+    settings = Object.assign({}, settings, { uefnFolder: result.folder, uefnRoots: result.roots })
+    store.save(settingsFile, settings)
+    // The helper reads the folder when it starts, so a different folder or project-name list means a restart on the next conversion
+    const wanted = result.folder + '|' + result.roots.join(',')
+    if (typeServer && wanted !== looseMounted) {
+      stopTypeServer()
+      looseMounted = ''
+    }
+    if (fileSource === 'uefn') await applyUefnIndex()
+    // What the folder refers to but does not hold is saved as a list next to the app's other files
+    let missing = null
+    try {
+      const rep = uefn.missingReport(result)
+      const file = path.join(app.getPath('userData'), 'UEFN Missing References.txt')
+      fs.writeFileSync(file, rep.text)
+      missing = { unique: rep.unique, totals: rep.totals, file }
+    } catch (e) {}
+    return { ok: true, scan: uefnPublic(result), missing }
+  } catch (e) {
+    return { ok: false, error: 'The scan stopped: ' + e.message }
+  }
+})
+
+// Rule-based diagnosis of a converted particle's report (no AI model): the findings are saved beside the report
+ipcMain.handle('particle:diagnose', (_e, dir, question) => {
+  if (typeof dir !== 'string' || !path.isAbsolute(dir) || !fs.existsSync(dir)) return { ok: false, error: 'The converted folder was not found.' }
+  try { return diagnose.run(dir, typeof question === 'string' ? question.slice(0, 200) : '') } catch (e) { return { ok: false, error: 'The diagnosis stopped: ' + e.message } }
+})
+
+ipcMain.handle('uefn:last', () => (uefnScan ? { ok: true, scan: uefnPublic(uefnScan) } : { ok: false, folder: settings.uefnFolder || '' }))
+
 ipcMain.handle('dialog:folder', async () => {
   const r = await dialog.showOpenDialog(win, {
     properties: ['openDirectory', 'multiSelections'],
@@ -3570,6 +3711,13 @@ ipcMain.handle('dialog:fnp', async () => {
     filters: [{ name: 'FortnitePorting', extensions: ['exe'] }]
   })
   return r.canceled ? '' : r.filePaths[0]
+})
+
+ipcMain.handle('dialog:unityproject', async () => {
+  const r = await dialog.showOpenDialog(win, { properties: ['openDirectory'], defaultPath: settings.unityProject || undefined })
+  if (r.canceled || !r.filePaths[0]) return null
+  const dir = r.filePaths[0]
+  return { path: dir, valid: fs.existsSync(path.join(dir, 'Assets')) }
 })
 
 ipcMain.handle('dialog:unity', async () => {

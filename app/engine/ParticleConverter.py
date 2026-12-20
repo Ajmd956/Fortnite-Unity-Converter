@@ -43,6 +43,7 @@ class Read(dict):
 
 
 UNREAD = []
+DIAG_LINES = []
 
 
 def brief(value, limit=90):
@@ -61,6 +62,7 @@ def brief(value, limit=90):
 
 
 def diag(text):
+    DIAG_LINES.append(text)
     print("DIAG " + text)
 
 
@@ -1056,6 +1058,7 @@ def run_system(source, path, out, name, scripts=None, seconds=6.0):
     """A Niagara system as a prefab spec: stateless emitters from their module settings, the rest from a replay."""
     import NiagaraPorter
     UNREAD.clear()
+    DIAG_LINES.clear()
     pkg = package_of(path)
     sysname = pkg.rpartition("/")[2]
     PATHS.setdefault(sysname, path if "." in path.rpartition("/")[2] else path + "." + sysname)
@@ -1128,3 +1131,26 @@ def run_system(source, path, out, name, scripts=None, seconds=6.0):
     except Exception as ex:
         print("DIAG diagnostics stopped early (" + type(ex).__name__ + ": " + str(ex) + "); the conversion itself is not affected")
     finish(spec, out, bp_name, scripts, SHIP)
+    write_report(path, out, bp_name, system, loader, summaries, skipped, emitters, seconds, spec["report"])
+
+
+def write_report(path, out, bp_name, system, loader, summaries, skipped, emitters, seconds, notes):
+    """The per-particle report next to the prefab: what is wrong, what did not convert, and Unreal against Unity. Never stops the conversion."""
+    try:
+        import ParticleReport
+        try:
+            losses = loss_report(system, summaries, emitters)
+        except Exception:
+            losses = []
+        facts = {
+            "game functions that could not run and answered zero": sorted(getattr(system, "unanswered", []) or []),
+            "bones or sockets the scripts read that are missing": list(system.unresolved() or []) if hasattr(system, "unresolved") else [],
+            "files that could not be read": sorted(k for k, v in loader.cache.items() if v is None),
+            "settings of the asset the converter never looked at": [l for l in UNREAD],
+            "scripts sample a mesh the effect is placed on": "none is available, those particles start at the origin" if getattr(system, "meshless", False) else "",
+        }
+        rep = ParticleReport.build(path, seconds, summaries, emitters, skipped, notes, losses, facts, lambda sp: colour_peak(sp)[0])
+        target = ParticleReport.write(os.path.join(out, bp_name), bp_name, rep, DIAG_LINES)
+        print("REPORT: %s: %s (%s). Report saved to %s" % (bp_name, rep["verdict"], ", ".join("%d %s" % (n, v) for v, n in rep["counts"].items() if n) or "no emitters", target))
+    except Exception as ex:
+        print("REPORT: the particle report could not be written (" + type(ex).__name__ + ": " + str(ex) + "); the conversion itself is not affected")
