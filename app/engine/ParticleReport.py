@@ -6,7 +6,7 @@ CLOSE_ABS = 0.02        # and so does a difference this small in absolute terms
 VERDICT_ORDER = ["NOT CONVERTED", "INACCURATE", "APPROXIMATE", "MATCHES"]
 
 HOW_TO_READ = [
-    "MATCHES        every measured value agrees with Unreal and nothing was approximated",
+    "MATCHES        the plan given to Unity equals every value measured in Unreal and nothing was approximated (the built prefab is not read back)",
     "APPROXIMATE    converted, but part of it was fitted, inferred or averaged instead of copied",
     "INACCURATE     a measured value in Unity differs from what Unreal produced, or a setting was dropped",
     "NOT CONVERTED  the emitter is missing from the Unity prefab",
@@ -317,7 +317,7 @@ def build(path, seconds, summaries, specs, skipped, notes, loss_lines, system_fa
 
 def to_text(rep):
     out = ["PARTICLE CONVERSION REPORT", "=" * 26, "asset: " + rep["asset"],
-           "Unreal played for %s s in the converter, then compared with the Unity prefab" % rep["secondsPlayed"],
+           "Unreal played for %s s in the converter, then compared with the plan the converter wrote for Unity (not the built prefab)" % rep["secondsPlayed"],
            "overall: " + rep["verdict"] + "   (" + ", ".join("%d %s" % (n, v) for v, n in rep["counts"].items() if n) + ")", "", "How to read the verdicts:"]
     out += ["  " + h for h in HOW_TO_READ]
     for e in rep["emitters"]:

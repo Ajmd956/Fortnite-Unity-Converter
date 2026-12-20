@@ -305,10 +305,20 @@ function saveTypeCache() {
   } catch (e) {}
 }
 
+// The helper that is being stopped. A new one waits for it to exit, because the old one still holds the API port and would otherwise
+// answer previews without the UEFN folder (the new one then reports "api: unavailable" and the app keeps talking to the old one).
+let typeServerStopping = null
 function stopTypeServer() {
   if (typeServer) {
+    const old = typeServer
+    typeServerStopping = new Promise(resolve => {
+      const done = () => { if (typeServerStopping === wait) typeServerStopping = null; resolve() }
+      old.once('close', done)
+      setTimeout(done, 4000)
+    })
+    const wait = typeServerStopping
     try {
-      typeServer.kill()
+      old.kill()
     } catch (e) {}
   }
   typeServer = null
@@ -388,16 +398,27 @@ let noGameReason = ''
 // The UEFN folder (loose uncooked files) is mounted in the helper beside the game archives.
 let uefnScan = null
 let looseMounted = ''
+let uefnLaunch = ''
 function looseArgs() {
+  uefnLaunch = ''
   const folder = (uefnScan && uefnScan.folder) || settings.uefnFolder || ''
   if (!folder || !fs.existsSync(folder)) { looseMounted = ''; return [] }
   const roots = ((uefnScan && uefnScan.roots) || settings.uefnRoots || []).join(',')
   looseMounted = folder + '|' + roots
+  uefnLaunch = folder
   return roots ? ['--loose', folder, '--loose-roots', roots] : ['--loose', folder]
 }
 
 function startTypeServer() {
   if (typeServerReady) return typeServerReady
+  if (typeServerStopping) {
+    const p = typeServerStopping.then(() => (typeServerReady === p ? (typeServerReady = null, launchTypeServer()) : typeServerReady))
+    typeServerReady = p
+    return p
+  }
+  return launchTypeServer()
+}
+function launchTypeServer() {
   const helper = helperPath()
   const archive = findArchive()
   if (!fs.existsSync(helper)) return Promise.resolve(false)
@@ -421,6 +442,7 @@ function startTypeServer() {
       return
     }
     typeServer = child
+    if (uefnLaunch) send('engine:log', '[uefn] Helper started with the UEFN folder: ' + uefnLaunch + '\n')
     child.stdout.on('data', d => {
       buf += d.toString('utf8')
       const lines = buf.split(/\r?\n/)
@@ -435,6 +457,7 @@ function startTypeServer() {
           send('engine:log', '[engine] The API is running without game files: ' + noGameReason + '\n')
         }
         else if (line.startsWith('api: unavailable')) {
+          send('engine:log', '[engine] The API port was already in use' + (uefnLaunch ? ', so previews may not see the UEFN folder' : '') + '\n')
           pingBridge().then(ok => setApi(ok ? 'external' : 'failed', line.slice(17)))
         } else if (line.startsWith('error: ')) {
           setApi('failed', line.slice(7))
@@ -2251,6 +2274,7 @@ async function runPropQueue(paths, payload, flag, outDir, rootName) {
     // Was this one converted before? The converter then updates that folder in place, so the files keep their Unity ids
     const guess = (payload.name && i === 0 && paths.length === 1) ? payload.name : queue[i].split('.')[0].split('/').pop()
     const existed = !!guess && fs.existsSync(path.join(outDir, guess))
+    const startedAt = Date.now()
     const res = await runEngine(args)
     if (i < paths.length && /^note: .* holds no meshes or materials/m.test(res.output)) {
       for (const lm of res.output.matchAll(/^linked: (.+)$/gm)) {
@@ -2272,7 +2296,7 @@ async function runPropQueue(paths, payload, flag, outDir, rootName) {
     const specFile = path.join(bdir, nm[1] + (isProp ? '.propspec.json' : '.blueprint.json'))
     if (!fs.existsSync(specFile)) continue
     converted++
-    const row = { name: nm[1], shader: specFile, dir: bdir, kind: flag === '--particle-system' ? 'particles' : 'blueprint', missing: [], existed }
+    const row = { name: nm[1], shader: specFile, dir: bdir, kind: flag === '--particle-system' ? 'particles' : 'blueprint', missing: [], existed, startedAt }
     made.push(row)
     for (const mm of res.output.matchAll(/^note: no path for material (\S+),/gm)) {
       if (!row.missing.includes(mm[1])) row.missing.push(mm[1])
@@ -2391,7 +2415,7 @@ async function runPropQueue(paths, payload, flag, outDir, rootName) {
   send('engine:state', { running: false, label: '' })
   if (made.length) mirrorToUnity(made, outDir, rootName === 'Particle Conversions' ? 'Particles' : 'Blueprints')
   if (made.length) send('convert:done', { shaders: made, total: queue.length, built: builtAll })
-  send('engine:log', '\nfinished: ' + converted + ' of ' + queue.length + ' converted\n' + (converted ? (builtAll ? 'The prefab is already built. Copy the ' + rootName + ' folder into your Unity project\'s Assets.\n' : (rootName === 'Particle Conversions' ? 'The prefab was not built, see the messages above. No scripts were added to the ' + rootName + ' folder.\n' : 'Copy the ' + rootName + ' folder into your Unity project\'s Assets. Unity builds the prefab by itself.\n')) : ''))
+  send('engine:log', '\nfinished: ' + converted + ' of ' + queue.length + ' converted\n' + (converted ? (builtAll ? 'The prefab is built. Copy the ' + rootName + ' folder into your Unity project\'s Assets.\n' : (rootName === 'Particle Conversions' ? 'The prefab was not built, see the messages above. No scripts were added to the ' + rootName + ' folder.\n' : 'Copy the ' + rootName + ' folder into your Unity project\'s Assets. Unity builds the prefab by itself.\n')) : ''))
   if (!converted && !stopped) {
     const notice = noticeFor(kinds)
     if (notice) send('app:notice', notice)
@@ -3685,9 +3709,18 @@ ipcMain.handle('uefn:scan', async (_e, folder) => {
 })
 
 // Rule-based diagnosis of a converted particle's report (no AI model): the findings are saved beside the report
-ipcMain.handle('particle:diagnose', (_e, dir, question) => {
+ipcMain.handle('particle:diagnose', (_e, dir, question, notBefore) => {
   if (typeof dir !== 'string' || !path.isAbsolute(dir) || !fs.existsSync(dir)) return { ok: false, error: 'The converted folder was not found.' }
-  try { return diagnose.run(dir, typeof question === 'string' ? question.slice(0, 200) : '') } catch (e) { return { ok: false, error: 'The diagnosis stopped: ' + e.message } }
+  try { return diagnose.run(dir, typeof question === 'string' ? question.slice(0, 200) : '', Number.isFinite(notBefore) ? notBefore : 0) } catch (e) { return { ok: false, error: 'The diagnosis stopped: ' + e.message } }
+})
+
+// Fix Assets, Particles tab: the converted particles that hold a report, and a folder picker for one stored elsewhere
+ipcMain.handle('particles:list', () => diagnose.list(particlesDir))
+ipcMain.handle('particle:pick', async () => {
+  const r = await dialog.showOpenDialog(win, { properties: ['openDirectory'], defaultPath: particlesDir })
+  if (r.canceled || !r.filePaths.length) return { ok: false, canceled: true }
+  const dir = r.filePaths[0]
+  return diagnose.load(dir) ? { ok: true, dir } : { ok: false, error: 'No particle report in that folder. Pick a converted particle folder, or convert the particle again to make a report.' }
 })
 
 ipcMain.handle('uefn:last', () => (uefnScan ? { ok: true, scan: uefnPublic(uefnScan) } : { ok: false, folder: settings.uefnFolder || '' }))

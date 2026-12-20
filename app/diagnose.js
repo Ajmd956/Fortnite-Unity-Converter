@@ -36,6 +36,14 @@ function ruleFor(what) {
   return ROW_RULES.find(r => w.startsWith(r[0])) || null
 }
 
+// The rule's sentence and the row's own note can say the same thing; keep the second only when it adds something
+function joinWhy(ruleText, note) {
+  const a = String(ruleText || '').trim(), b = String(note || '').trim()
+  if (!b) return a
+  if (!a) return b
+  return a.toLowerCase().includes(b.toLowerCase().slice(0, 30)) ? a : a + ' ' + b
+}
+
 function findings(rep) {
   const out = []
   for (const e of rep.emitters || []) {
@@ -50,7 +58,7 @@ function findings(rep) {
       out.push({
         emitter: e.name, severity: 1,
         title: r.what + ': Unreal ' + r.unreal + ', Unity ' + r.unity,
-        why: (rule ? rule[1] + ' ' : '') + (r.why || ''),
+        why: joinWhy(rule ? rule[1] : '', r.why),
         where: rule ? 'Unity Particle System > ' + rule[2] : 'Compare the Unreal and Unity values in the report'
       })
     }
@@ -79,7 +87,7 @@ function describe(rep) {
   const list = findings(rep)
   const lines = ['PARTICLE DIAGNOSIS', '==================', 'asset: ' + rep.asset, 'overall: ' + rep.verdict]
   if (!list.length) {
-    lines.push('', rep.verdict === 'MATCHES' ? 'Nothing found. Every value the report measures matches Unreal.' : 'No rule applies to this report. The report itself may still list approximations.')
+    lines.push('', rep.verdict === 'MATCHES' ? 'Nothing found. The plan for Unity matches every value measured in Unreal. The built prefab was not read back, so this does not prove it looks right.' : 'No rule applies to this report. The report itself may still list approximations.')
   } else {
     lines.push('', list.length + ' thing' + (list.length === 1 ? '' : 's') + ' to look at, most serious first:')
     list.forEach((f, i) => {
@@ -92,31 +100,71 @@ function describe(rep) {
   return { text: lines.join('\n') + '\n', findings: list }
 }
 
-// A short question about the report, answered from it ("why is Sparks static", "lifetime", "colour")
-const TOPICS = [
-  [/static|not moving|doesn.?t move|no motion|frozen|still/, ['starting speed', 'distance travelled', 'per-particle motion', 'turn over', 'mesh spin']],
-  [/invisible|nothing|missing|not drawn|can.?t see|disappear/, ['renderers drawn', 'start size', 'brightest colour', 'particle lifetime']],
-  [/colou?r|bright|dim|dark|washed/, ['brightest colour']],
-  [/life|die|end|long|short/, ['particle lifetime', 'loop length']],
-  [/count|few|sparse|many|dense|rate|burst|spawn/, ['spawn rate', 'burst particles', 'most particles alive']],
-  [/size|big|small|large|tiny/, ['start size']],
-  [/spin|rotat|turn|tumble/, ['starting rotation', 'turn over', 'mesh spin']],
-  [/space|world|local|follow/, ['simulation space']]
-]
+// A short question about the report, answered from it ("why is Sparks static", "colour", "what is wrong")
+const WORDS = {
+  motion: /\b(static|still|frozen|stuck|motion|moving|moves?|drift\w*|fall\w*|fly\w*|speed\w*)\b|not moving|doesn.?t move|no motion/,
+  hidden: /\b(invisible|missing|nothing|disappear\w*|vanish\w*|hidden|gone)\b|can.?t (i )?see|not (drawn|showing|there)/,
+  colour: /\b(colou?rs?|bright\w*|dim\w*|dark\w*|washed|glow\w*|faded?)\b/,
+  life: /\b(life\w*|dies|die|dying|ends?|ending|long|short|loop\w*|repeats?|repeating)\b/,
+  count: /\b(count|few|sparse|many|dense|rate|bursts?|spawn\w*|amount|thin|crowded)\b/,
+  size: /\b(size|big|bigger|small|smaller|large|tiny|huge|scale)\b/,
+  spin: /\b(spin\w*|rotat\w*|turn\w*|tumbl\w*|twist\w*|flap\w*)\b/,
+  space: /\b(space|world|local|follows?|following|attached|parent)\b/,
+  all: /\b(wrong|problems?|issues?|broken|bad|differ\w*|everything|summary|overall|fix|off)\b/
+}
+const TOPIC_ROWS = {
+  motion: ['starting speed', 'distance travelled', 'per-particle motion', 'turn over', 'mesh spin'],
+  hidden: ['renderers drawn', 'start size', 'brightest colour', 'particle lifetime'],
+  colour: ['brightest colour'],
+  life: ['particle lifetime', 'loop length'],
+  count: ['spawn rate', 'burst particles', 'most particles alive'],
+  size: ['start size'],
+  spin: ['starting rotation', 'turn over', 'mesh spin'],
+  space: ['simulation space']
+}
+const TOPIC_NAMES = { motion: 'movement', hidden: 'what is drawn', colour: 'colour', life: 'lifetime', count: 'particle count', size: 'size', spin: 'rotation', space: 'simulation space' }
+const HELP = 'I can answer about what is wrong, movement (static), what is drawn, colour, lifetime, count, size, rotation and simulation space. Add an emitter name to ask about just that one.'
+
+function emittersNamed(rep, q) {
+  // "wing" finds the emitter "Wings"; names shorter than 4 letters must match whole
+  return (rep.emitters || []).filter(e => {
+    const n = String(e.name).toLowerCase()
+    return q.includes(n) || (n.length > 4 && n.endsWith('s') && q.includes(n.slice(0, -1)))
+  })
+}
+
+function findingLines(list, max) {
+  const lines = list.slice(0, max).map((f, i) => (i + 1) + '. [' + f.emitter + '] ' + f.title + (f.where ? ' (look at: ' + f.where + ')' : ''))
+  if (list.length > max) lines.push('+ ' + (list.length - max) + ' more in the full diagnosis')
+  return lines
+}
+
 function ask(rep, question) {
   const q = String(question || '').toLowerCase()
-  const named = (rep.emitters || []).filter(e => q.includes(String(e.name).toLowerCase()))
+  const named = emittersNamed(rep, q)
   const scope = named.length ? named : rep.emitters || []
-  const topic = TOPICS.find(t => t[0].test(q))
-  if (!topic) return 'I can answer about motion (static), invisible emitters, colour, lifetime, count, size, rotation and simulation space. Name an emitter to ask about just that one.'
-  const lines = []
-  for (const e of scope) {
-    const rows = (e.compare || []).filter(r => topic[1].some(k => r.what.toLowerCase().startsWith(k)))
-    const bad = rows.filter(r => r.status === 'differs' || r.status === 'approx')
-    if (!rows.length) { lines.push(e.name + ': the report has no measurement for this (' + e.verdict + ')'); continue }
-    if (!bad.length) { lines.push(e.name + ': the measured values match (' + rows.map(r => r.what + ' ' + r.unity).join('; ') + ')'); continue }
-    for (const r of bad) lines.push(e.name + ': ' + r.what + ': Unreal ' + r.unreal + ', Unity ' + r.unity + '. ' + r.why)
+  const topics = Object.keys(TOPIC_ROWS).filter(k => WORDS[k].test(q))
+  if (!topics.length) {
+    if (!named.length && !WORDS.all.test(q)) return HELP
+    const list = findings(rep).filter(f => !named.length || named.some(e => e.name === f.emitter))
+    if (!list.length) return named.length ? named.map(e => e.name + ': nothing found that differs from Unreal (' + e.verdict + ')').join('\n') : 'Nothing found that differs from the plan measured in Unreal.'
+    return findingLines(list, 6).join('\n')
   }
+  const keys = []
+  topics.forEach(t => TOPIC_ROWS[t].forEach(k => { if (!keys.includes(k)) keys.push(k) }))
+  const lines = ['About ' + topics.map(t => TOPIC_NAMES[t]).join(' and ') + ':']
+  const fine = [], none = []
+  for (const e of scope) {
+    if (e.verdict === 'NOT CONVERTED') { lines.push('  ' + e.name + ': not in the Unity prefab'); continue }
+    const rows = (e.compare || []).filter(r => keys.some(k => String(r.what).toLowerCase().startsWith(k)))
+    const bad = rows.filter(r => r.status === 'differs' || r.status === 'approx')
+    if (!rows.length) { none.push(e.name); continue }
+    if (!bad.length) { fine.push(e.name + ' (' + rows.map(r => r.what + ' ' + r.unity).join('; ') + ')'); continue }
+    for (const r of bad) lines.push('  ' + e.name + ': ' + r.what + ': Unreal ' + r.unreal + ', Unity ' + r.unity + '. ' + (r.why || ''))
+  }
+  // Emitters that agree are listed once instead of one line each
+  if (fine.length) lines.push('  Plan matches Unreal: ' + fine.join(', '))
+  if (none.length) lines.push('  The report has no measurement for this on: ' + none.join(', '))
   return lines.join('\n')
 }
 
@@ -137,13 +185,35 @@ function load(dir) {
   return { file: files[0], report: JSON.parse(fs.readFileSync(files[0], 'utf8')) }
 }
 
-function run(dir, question) {
+function run(dir, question, notBefore) {
   const got = load(dir)
   if (!got) return { ok: false, error: 'No particle report in this folder. Convert the particle again to make one.' }
+  // The conversion that just finished must have written this report; an older one would show an old diagnosis as new
+  if (notBefore && fs.statSync(got.file).mtimeMs < notBefore - 2000) return { ok: false, error: 'This conversion did not write a new report, so the old one is not shown. Check the log for why.' }
   const d = describe(got.report)
   const file = got.file.replace(/\.particlereport\.json$/i, '.particlediagnosis.txt')
   fs.writeFileSync(file, d.text)
-  return { ok: true, file, text: d.text, count: d.findings.length, answer: question ? ask(got.report, question) : '' }
+  return {
+    ok: true, file, text: d.text, count: d.findings.length, answer: question ? ask(got.report, question) : '',
+    reportFile: got.file.replace(/\.json$/i, '.txt'), report: got.report, findings: d.findings, modified: fs.statSync(got.file).mtimeMs
+  }
 }
 
-module.exports = { run, describe, findings, ask, load }
+// Every converted particle folder under the Particle Conversions folder that holds a report, newest first
+function list(root) {
+  const out = []
+  let dirs = []
+  try { dirs = fs.readdirSync(root, { withFileTypes: true }).filter(x => x.isDirectory()) } catch (e) { return out }
+  for (const d of dirs) {
+    const dir = path.join(root, d.name)
+    let got = null
+    try { got = load(dir) } catch (e) { continue }
+    if (!got) continue
+    const rep = got.report
+    out.push({ name: d.name, dir, asset: rep.asset || '', verdict: rep.verdict || '', counts: rep.counts || {}, emitters: (rep.emitters || []).length, modified: fs.statSync(got.file).mtimeMs })
+  }
+  out.sort((a, b) => b.modified - a.modified)
+  return out
+}
+
+module.exports = { run, describe, findings, ask, load, list }

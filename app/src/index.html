@@ -588,6 +588,64 @@ textarea:focus,input[type=text]:focus{background:var(--input);}
 .chip button{width:26px;height:26px;border-radius:13px;}
 .chip button:hover{background:var(--btn-hover);}
 .sh-meta{display:flex;align-items:center;gap:8px;margin-top:4px;}
+
+.fx-tabs{display:flex;width:fit-content;max-width:100%;align-items:center;gap:4px;padding:4px;margin:0 0 4px;background:#13111A;border-radius:20px;box-shadow:var(--card-shadow);}
+.fx-tab.nav{width:auto;margin-bottom:0;padding:0 14px 0 10px;height:32px;}
+.fx-pane{display:none;flex-direction:column;gap:8px;}
+.fx-pane.active{display:flex;}
+.wrap[data-tab="check"][data-fx="particles"] .logbox{display:none;}
+.pc-list{display:flex;flex-direction:column;gap:6px;max-height:420px;overflow-y:auto;}
+.pc-item{display:flex;align-items:center;gap:10px;width:100%;min-height:52px;padding:8px 12px;border:none;border-radius:12px;background:#13111A;color:var(--text);text-align:left;cursor:pointer;font-size:13px;transition:background-color var(--fade);}
+.pc-item:hover{background:var(--btn-hover);}
+.pc-item:active{background:var(--btn-pressed);}
+.pc-item .ico{flex:none;width:34px;height:34px;border-radius:10px;background:var(--accent);display:grid;place-items:center;}
+.pc-item .ico svg{width:18px;height:18px;fill:#fff;}
+.pc-item .nm{flex:1;min-width:0;}
+.pc-item .nm .t{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.pc-item .nm .d{font-size:11px;color:var(--muted);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.pc-item .go{flex:none;width:16px;height:16px;fill:var(--dim);}
+.pc-empty{padding:14px 4px;font-size:12px;color:var(--muted);line-height:1.6;}
+.vd{flex:none;font-size:11px;font-weight:600;padding:2px 9px;border-radius:10px;white-space:nowrap;}
+.vd-m{background:#3ddc9722;color:var(--ok);}
+.vd-a{background:#f5b94222;color:var(--warn);}
+.vd-i{background:#ff665522;color:var(--bad);}
+.vd-n{background:#ff665533;color:var(--bad);}
+.pc-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+.pc-head .nm{font-size:16px;font-weight:600;color:var(--text);}
+.pc-head .sp{flex:1;}
+.pc-sub{font-size:12px;color:var(--muted);line-height:1.6;word-break:break-all;}
+.pc-find{display:flex;gap:10px;padding:10px 12px;border-radius:12px;background:#13111A;}
+.pc-find .n{flex:none;width:22px;height:22px;border-radius:11px;background:var(--accent);color:#C79BFF;font-size:11px;font-weight:600;display:grid;place-items:center;margin-top:1px;}
+.pc-find .b{flex:1;min-width:0;font-size:12px;color:var(--muted);line-height:1.5;}
+.pc-find .b .h{font-size:13px;color:var(--text);font-weight:600;}
+.pc-find .b .tg{display:inline-block;margin-right:6px;padding:1px 8px;border-radius:9px;background:var(--accent);color:#C79BFF;font-size:11px;font-weight:600;}
+.pc-find .b .lk b{color:var(--text);font-weight:600;}
+.pc-find .b .lk span{color:var(--dim);}
+.pc-em{border-radius:12px;background:#13111A;}
+.pc-em>button{display:flex;align-items:center;gap:8px;width:100%;height:42px;padding:0 12px;border:none;background:transparent;color:var(--text);font-size:13px;font-weight:600;cursor:pointer;text-align:left;border-radius:12px;}
+.pc-em>button:hover{background:var(--btn-hover);}
+.pc-em>button .nm{flex:1;}
+.pc-em>button svg{width:16px;height:16px;fill:var(--dim);transition:transform .15s;}
+.pc-em.open>button svg{transform:rotate(180deg);}
+.pc-em .bd-body{display:none;padding:2px 12px 12px;}
+.pc-em.open .bd-body{display:block;}
+.pc-tbl{width:100%;border-collapse:collapse;font-size:12px;}
+.pc-tbl th{text-align:left;font-weight:400;color:var(--dim);padding:4px 6px;}
+.pc-tbl td{padding:4px 6px;color:var(--muted);border-top:1px solid var(--border);vertical-align:top;}
+.pc-tbl td.w{color:var(--text);}
+.pc-tbl tr.differs td.st{color:var(--bad);font-weight:600;}
+.pc-tbl tr.approx td.st{color:var(--warn);font-weight:600;}
+.pc-tbl tr.ok td.st{color:var(--ok);}
+.pc-iss{margin-top:8px;font-size:12px;color:var(--muted);line-height:1.5;}
+.pc-iss b{color:var(--warn);font-weight:600;margin-right:4px;}
+.pc-chips{display:flex;flex-wrap:wrap;gap:6px;}
+.pc-chips .chipq{height:30px;padding:0 12px;border:none;border-radius:15px;background:#13111A;color:var(--text);font-size:12px;cursor:pointer;}
+.pc-chips .chipq:hover{background:var(--btn-hover);}
+.pc-ask{display:flex;gap:8px;align-items:center;}
+.pc-ask input[type=text]{height:36px;flex:1;}
+.pc-chat{display:flex;flex-direction:column;gap:8px;}
+.pc-q{align-self:flex-end;max-width:80%;padding:6px 12px;border-radius:14px;background:var(--accent);color:#C79BFF;font-size:12px;}
+.pc-a{padding:10px 12px;border-radius:12px;background:#13111A;color:var(--text);font-size:12px;line-height:1.6;white-space:pre-wrap;user-select:text;}
 .cv-pane{display:none;}
 .cv-pane.active{display:block;}
 .done-item .path{font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
@@ -905,7 +963,7 @@ body:not([data-tab="files"]) #fileRebuild{display:none;}
     <div class="sec">Tools</div>
     <button class="tab nav" data-tab="converter"><svg class="ni" viewBox="0 0 24 24" fill="currentColor"><path d="M21,9L17,5V8H10V10H17V13M7,11L3,15L7,19V16H14V14H7V11Z"/></svg><span>Converter</span></button>
     <button class="tab nav" data-tab="shaders"><svg class="ni" viewBox="0 0 24 24" fill="currentColor"><path d="M13,9V3.5L18.5,9M6,2C4.89,2 4,2.89 4,4V20A2,2 0 0,0 6,22H18A2,2 0 0,0 20,20V8L14,2H6Z"/></svg><span>My Shaders</span></button>
-    <button class="tab nav" data-tab="check"><svg class="ni" viewBox="0 0 24 24" fill="currentColor"><path d="M22.7,19L13.6,9.9C14.5,7.6 14,4.9 12.1,3C10.1,1 7.1,0.6 4.7,1.7L9,6L6,9L1.6,4.7C0.4,7.1 0.9,10.1 2.9,12.1C4.8,14 7.5,14.5 9.8,13.6L18.9,22.7C19.3,23.1 19.9,23.1 20.3,22.7L22.6,20.4C23.1,20 23.1,19.3 22.7,19Z"/></svg><span>Fix Shaders</span></button>
+    <button class="tab nav" data-tab="check"><svg class="ni" viewBox="0 0 24 24" fill="currentColor"><path d="M22.7,19L13.6,9.9C14.5,7.6 14,4.9 12.1,3C10.1,1 7.1,0.6 4.7,1.7L9,6L6,9L1.6,4.7C0.4,7.1 0.9,10.1 2.9,12.1C4.8,14 7.5,14.5 9.8,13.6L18.9,22.7C19.3,23.1 19.9,23.1 20.3,22.7L22.6,20.4C23.1,20 23.1,19.3 22.7,19Z"/></svg><span>Fix Assets</span></button>
     <div class="sec">Community</div>
     <button class="tab nav soon" data-tab="chat" data-soon="1" title="Coming in a future update"><svg class="ni" viewBox="0 0 24 24" fill="currentColor"><path d="M20,2H4A2,2 0 0,0 2,4V22L6,18H20A2,2 0 0,0 22,16V4A2,2 0 0,0 20,2M6,9H18V11H6M14,14H6V12H14M18,8H6V6H18"/></svg><span>Chat</span></button>
     <div class="sec">Settings</div>
@@ -990,7 +1048,7 @@ body:not([data-tab="files"]) #fileRebuild{display:none;}
 
     <div class="page" id="page-howto">
       <div class="howto">
-        <div class="ht-hero"><img src="../assets/logo.png" alt="" draggable="false"><div class="tx"><div class="t">How to Use</div><div class="d">Turn a Fortnite material into a Unity shader in five steps. Watch the video at the bottom if you would rather see it done.</div></div><button class="btn" id="howtoWelcome">Run setup again</button></div>
+        <div class="ht-hero"><img src="../assets/logo.png" alt="" draggable="false"><div class="tx"><div class="t">How to Use</div><div class="d">Turn a Fortnite material into a Unity shader in five steps, then check particles against Unreal. Watch the video at the bottom if you would rather see it done.</div></div><button class="btn" id="howtoWelcome">Run setup again</button></div>
 
         <div class="ht-h">Convert your first shader</div>
         <div class="ht-steps">
@@ -998,21 +1056,24 @@ body:not([data-tab="files"]) #fileRebuild{display:none;}
           <div class="ht-step"><div class="num">2</div><div class="tx"><div class="t">Find a material</div><div class="d">In Files, browse or search for a material, right-click it and choose Copy Path Without Extension.</div></div><button class="btn sm" data-go="files">Open Files</button></div>
           <div class="ht-step"><div class="num">3</div><div class="tx"><div class="t">Convert it</div><div class="d">In Converter, open Shader Converter and paste the path under Material Paths. Name the shader if you like, then press Convert.</div></div><button class="btn sm" data-go="converter">Open Converter</button></div>
           <div class="ht-step"><div class="num">4</div><div class="tx"><div class="t">Open the shader</div><div class="d">My Shaders lists everything you have converted. Press Open shader to jump to the file. Its Textures folder sits right beside it.</div></div><button class="btn sm" data-go="shaders">Open My Shaders</button></div>
-          <div class="ht-step"><div class="num">5</div><div class="tx"><div class="t">Use it in Unity</div><div class="d">Drag that folder into your Unity project's Assets folder. The shader and its textures are ready to use.</div></div></div>
+          <div class="ht-step"><div class="num">5</div><div class="tx"><div class="t">Use it in Unity</div><div class="d">Set Unity Project in App Settings and Export to Unity saves straight into Assets/Fortnite Unity Converter in that project. Otherwise drag the converted folder into your project's Assets folder by hand. Either way the shader and its textures are ready to use.</div></div><button class="btn sm" data-go="settings">Open App Settings</button></div>
         </div>
 
         <div class="ht-h">More you can do</div>
         <div class="ht-grid">
           <div class="ht-card"><div class="t">Preview files</div><div class="d">Open textures, models, sounds and materials from Files without leaving the app.</div><button class="btn sm" data-go="files">Open Files</button></div>
+          <div class="ht-card"><div class="t">UEFN Files</div><div class="d">Pick a folder of uncooked UEFN files and browse it like Files, with the same previews and converters.</div><button class="btn sm" data-go="uefn">Open UEFN Files</button></div>
           <div class="ht-card"><div class="t">Blueprint Converter</div><div class="d">Turn a sky dome or a prop Blueprint into a Unity prefab, with its shaders, textures, meshes and sounds.</div><button class="btn sm" data-go="converter" data-cv="blueprint">Open Blueprint Converter</button></div>
           <div class="ht-card"><div class="t">Particle Converter</div><div class="d">Turn a Niagara system (NS_...) into a Unity prefab, saved in its own folder.</div><button class="btn sm" data-go="converter" data-cv="particle">Open Particle Converter</button></div>
-          <div class="ht-card"><div class="t">Fix Shaders</div><div class="d">Drop in .shader files and the app looks for problems and can fix them for you.</div><button class="btn sm" data-go="check">Open Fix Shaders</button></div>
+          <div class="ht-card"><div class="t">Fix Assets</div><div class="d">Drop in .shader files and the app looks for problems and can fix them on copies.</div><button class="btn sm" data-go="check" data-fx="shaders">Open Fix Assets</button></div>
+          <div class="ht-card"><div class="t">Check a particle</div><div class="d">Fix Assets has a Particles tab. Pick a converted particle to see what differs from Unreal, most serious first, and ask short questions about it.</div><button class="btn sm" data-go="check" data-fx="particles">Open Particles</button></div>
         </div>
 
         <div class="ht-h">If something looks wrong</div>
         <div class="ht-grid">
           <div class="ht-card"><div class="t">No files in Files</div><div class="d">The Archive Directory in Installation must exist and hold your Fortnite game files. After changing it, press Refresh at the bottom of the window.</div><button class="btn sm" data-go="installation">Open Installation</button></div>
-          <div class="ht-card"><div class="t">A shader looks off</div><div class="d">The converter can make mistakes. Run the shader through Fix Shaders, or edit it by hand in Unity.</div><button class="btn sm" data-go="check">Open Fix Shaders</button></div>
+          <div class="ht-card"><div class="t">A shader looks off</div><div class="d">The converter can make mistakes. Run the shader through Fix Assets, or edit it by hand in Unity.</div><button class="btn sm" data-go="check" data-fx="shaders">Open Fix Assets</button></div>
+          <div class="ht-card"><div class="t">A particle looks off</div><div class="d">Open Fix Assets, then Particles. It lists what differs from Unreal and where to look in the Unity Particle System.</div><button class="btn sm" data-go="check" data-fx="particles">Open Particles</button></div>
           <div class="ht-card"><div class="t">Unity is not found</div><div class="d">Set the Unity editor path in App Settings. Without it the helper scripts ship as .cs files instead of one built library.</div><button class="btn sm" data-go="application">Open Application</button></div>
         </div>
 
@@ -1100,7 +1161,12 @@ body:not([data-tab="files"]) #fileRebuild{display:none;}
     </div>
 
     <div class="page" id="page-check">
-      <div class="pg-hd"><div class="gr"><h1>Fix Shaders</h1><p>Check converted shaders for problems and fix them on copies.</p></div></div>
+      <div class="pg-hd"><div class="gr"><h1>Fix Assets</h1><p>Check converted shaders and particles for problems.</p></div></div>
+      <div class="fx-tabs">
+        <button class="fx-tab nav active" data-fx="shaders"><svg class="ni" viewBox="0 0 24 24" fill="currentColor"><path d="M14 2H6A2 2 0 0 0 4 4V20A2 2 0 0 0 6 22H18A2 2 0 0 0 20 20V8M14 18V16H10V18L7 15L10 12V14H14V12L17 15M13 9V3.5L18.5 9Z"/></svg><span>Shaders</span></button>
+        <button class="fx-tab nav" data-fx="particles"><svg class="ni" viewBox="0 0 24 24" fill="currentColor"><path d="M7.5,5.6L5,7L6.4,4.5L5,2L7.5,3.4L10,2L8.6,4.5L10,7L7.5,5.6M19.5,15.4L22,14L20.6,16.5L22,19L19.5,17.6L17,19L18.4,16.5L17,14L19.5,15.4M22,2L20.6,4.5L22,7L19.5,5.6L17,7L18.4,4.5L17,2L19.5,3.4L22,2M13.34,12.78L15.78,10.34L13.66,8.22L11.22,10.66L13.34,12.78M14.37,7.29L16.71,9.63C17.1,10 17.1,10.65 16.71,11.04L5.04,22.71C4.65,23.1 4,23.1 3.63,22.71L1.29,20.37C0.9,20 0.9,19.35 1.29,18.96L12.96,7.29C13.35,6.9 14,6.9 14.37,7.29Z"/></svg><span>Particles</span></button>
+      </div>
+      <div class="fx-pane active" id="fx-shaders">
       <div class="drop" id="drop"><div class="ib"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M9,16V10H5L12,3L19,10H15V16H9M5,20V18H19V20H5Z"/></svg></div><div class="t">Drop .shader files or folders here</div><div class="d">or pick them manually</div><div class="rc-ctl" style="flex:0 0 auto"><button class="btn sm" id="addFiles">Add files</button><button class="btn sm" id="addFolder">Add folder</button></div></div>
       <div class="row-card col"><div class="rc-head"><div class="rc-title" style="font-weight:600">Queued shaders</div><span class="bd" id="chipCount">0 files</span></div><div class="chips" id="chips"></div></div>
       <div class="pg-two">
@@ -1108,6 +1174,39 @@ body:not([data-tab="files"]) #fileRebuild{display:none;}
         <div class="row-card"><div class="rc-text"><div class="rc-title" style="font-weight:600">Test in Unity</div><div class="rc-desc">Compiles each shader after fixing.</div></div><label class="tgl"><input type="checkbox" id="optUnity"><span class="trk"></span></label></div>
       </div>
       <div class="row-card"><div class="rc-text"><div class="rc-desc" style="margin:0">Fixes are made on copies in the Fixed Conversions folder. Your original shaders are never changed.</div></div><div class="rc-ctl"><button class="btn sm" id="openFixed">Open folder</button><button class="btn primary" id="checkBtn">Check &amp; Fix</button></div></div>
+    </div>
+      <div class="fx-pane" id="fx-particles">
+        <div id="pcListView" class="fx-pane active">
+          <div class="row-card col">
+            <div class="rc-head"><div class="rc-text"><div class="rc-title" style="font-weight:600">Converted particles</div><div class="rc-desc">Pick one to compare it with Unreal and see what to change.</div></div>
+              <span class="bd" id="pcCount">0 particles</span>
+              <div class="rc-ctl"><button class="btn sm" id="pcRefresh">Refresh</button><button class="btn sm" id="pcBrowse">Browse</button><button class="btn sm" id="pcOpenDir">Open folder</button></div></div>
+            <div class="pc-list" id="pcList"></div>
+          </div>
+          <div class="hint" style="padding:0 4px">Every particle conversion saves a report. Particles converted with an older version have none, so convert them again. &ldquo;Plan matches&rdquo; means the values the converter gave Unity equal what it measured in Unreal. It does not read the built prefab or render anything.</div>
+        </div>
+        <div id="pcDetail" class="fx-pane">
+          <div class="row-card col">
+            <div class="pc-head"><span class="nm" id="pcName"></span><span class="vd" id="pcVerdict"></span><span class="sp"></span>
+              <button class="btn sm" id="pcBack">All particles</button><button class="btn sm" id="pcReport">Open report</button><button class="btn sm" id="pcFolder">Folder</button><button class="btn primary sm" id="pcAgain">Convert again</button></div>
+            <div class="pc-sub" id="pcSub"></div>
+          </div>
+          <div class="row-card col">
+            <div class="rc-head"><div class="rc-text"><div class="rc-title" style="font-weight:600">What differs from Unreal</div><div class="rc-desc">Most serious first, with where to look in Unity.</div></div><span class="bd" id="pcFindCount">0</span></div>
+            <div class="pc-list" id="pcFindings" style="max-height:none"></div>
+          </div>
+          <div class="row-card col">
+            <div class="rc-head"><div class="rc-text"><div class="rc-title" style="font-weight:600">Unreal against Unity, per emitter</div><div class="rc-desc">The values the converter measured in Unreal and the values it gave Unity.</div></div><span class="bd" id="pcEmCount">0</span></div>
+            <div class="pc-list" id="pcEmitters" style="max-height:none"></div>
+          </div>
+          <div class="row-card col">
+            <div class="rc-text"><div class="rc-title" style="font-weight:600">Ask about this particle</div><div class="rc-desc">Short questions like &ldquo;why is Sparks static&rdquo;. Answers come from the saved report, not an AI.</div></div>
+            <div class="pc-chips" id="pcChips"></div>
+            <div class="pc-ask"><input type="text" id="pcAsk" spellcheck="false" placeholder="Ask, for example: why is CenterMesh static?"><button class="btn primary" id="pcAskBtn">Ask</button></div>
+            <div class="pc-chat" id="pcChat"></div>
+          </div>
+        </div>
+      </div>
     </div>
 
     <div class="page split" id="page-settings">
@@ -2231,12 +2330,12 @@ function showDone(data) {
       dg.className = 'done-dg'
       dg.textContent = 'Checking against Unreal...'
       row.appendChild(dg)
-      window.api.particleDiagnose(s.dir).then(res => {
+      window.api.particleDiagnose(s.dir, '', s.startedAt).then(res => {
         if (!res || !res.ok) { dg.textContent = (res && res.error) || 'No diagnosis.'; return }
         dg.textContent = ''
         const h = document.createElement('div')
         h.className = 'dg-h'
-        h.textContent = res.count ? res.count + ' thing' + (res.count === 1 ? '' : 's') + ' differ from Unreal' : 'Nothing found that differs from Unreal'
+        h.textContent = res.count ? res.count + ' thing' + (res.count === 1 ? ' differs' : 's differ') + ' from Unreal' : 'Nothing found that differs from Unreal'
         dg.appendChild(h)
         const items = res.text.split('\n').filter(l => /^\d+\. \[/.test(l)).slice(0, 4)
         items.forEach(l => { const d = document.createElement('div'); d.className = 'dg-i'; d.textContent = l.replace(/^\d+\. /, ''); dg.appendChild(d) })
@@ -2286,6 +2385,169 @@ function swapActive(items, isTarget, immediate) {
   if (cur) cur.classList.remove('active')
   show()
 }
+
+
+// Fix Assets has two tabs: Shaders (the shader checker) and Particles (what differs from Unreal, from the saved report)
+const PC_VERDICT = { 'NOT CONVERTED': ['Not converted', 'vd-n'], INACCURATE: ['Inaccurate', 'vd-i'], APPROXIMATE: ['Approximate', 'vd-a'], MATCHES: ['Plan matches', 'vd-m'] }
+const PC_ICON = '<svg class="ni" viewBox="0 0 24 24" fill="currentColor"><path d="M7.5,5.6L5,7L6.4,4.5L5,2L7.5,3.4L10,2L8.6,4.5L10,7L7.5,5.6M19.5,15.4L22,14L20.6,16.5L22,19L19.5,17.6L17,19L18.4,16.5L17,14L19.5,15.4M22,2L20.6,4.5L22,7L19.5,5.6L17,7L18.4,4.5L17,2L19.5,3.4L22,2M13.34,12.78L15.78,10.34L13.66,8.22L11.22,10.66L13.34,12.78M14.37,7.29L16.71,9.63C17.1,10 17.1,10.65 16.71,11.04L5.04,22.71C4.65,23.1 4,23.1 3.63,22.71L1.29,20.37C0.9,20 0.9,19.35 1.29,18.96L12.96,7.29C13.35,6.9 14,6.9 14.37,7.29Z"/></svg>'
+let pcDir = ''
+let pcReportFile = ''
+let pcAsset = ''
+function setVerdict(el, v) {
+  const m = PC_VERDICT[v] || [v || '', 'vd-a']
+  el.textContent = m[0]
+  el.className = 'vd ' + m[1]
+}
+function pcCountText(counts) {
+  const order = ['NOT CONVERTED', 'INACCURATE', 'APPROXIMATE', 'MATCHES']
+  const word = { 'NOT CONVERTED': 'not converted', INACCURATE: 'inaccurate', APPROXIMATE: 'approximate', MATCHES: 'plan matches' }
+  return order.filter(k => counts && counts[k]).map(k => counts[k] + ' ' + word[k]).join(', ')
+}
+function showFxTab(which) {
+  if (which !== 'shaders' && which !== 'particles') which = 'shaders'
+  document.querySelectorAll('.fx-tab').forEach(t => t.classList.toggle('active', t.dataset.fx === which))
+  document.querySelectorAll('#page-check > .fx-pane').forEach(p => p.classList.toggle('active', p.id === 'fx-' + which))
+  $('wrap').dataset.fx = which
+  showTab('check')
+  if (which === 'particles') loadParticles()
+}
+async function loadParticles() {
+  const box = $('pcList')
+  let list = []
+  try { list = (await window.api.particleList()) || [] } catch (e) { list = [] }
+  $('pcCount').textContent = list.length + (list.length === 1 ? ' particle' : ' particles')
+  box.textContent = ''
+  if (!list.length) {
+    const e = document.createElement('div')
+    e.className = 'pc-empty'
+    e.textContent = 'No converted particles with a report yet. Convert a Niagara system in Converter, then come back here.'
+    box.appendChild(e)
+    return
+  }
+  list.forEach(it => {
+    const b = document.createElement('button')
+    b.className = 'pc-item'
+    const ico = document.createElement('div'); ico.className = 'ico'; ico.innerHTML = PC_ICON
+    const nm = document.createElement('div'); nm.className = 'nm'
+    const t = document.createElement('div'); t.className = 't'; t.textContent = it.name
+    const d = document.createElement('div'); d.className = 'd'
+    const sum = pcCountText(it.counts)
+    d.textContent = it.emitters + (it.emitters === 1 ? ' emitter' : ' emitters') + (sum ? ': ' + sum : '') + ' \u00b7 ' + ago(it.modified)
+    nm.append(t, d)
+    const v = document.createElement('span'); setVerdict(v, it.verdict)
+    b.append(ico, nm, v)
+    b.insertAdjacentHTML('beforeend', '<svg class="go" viewBox="0 0 24 24"><path d="M8.59,16.58L13.17,12L8.59,7.41L10,6L16,12L10,18L8.59,16.58Z"/></svg>')
+    b.onclick = () => openParticle(it.dir)
+    box.appendChild(b)
+  })
+}
+function pcRows(parent, items, build) {
+  parent.textContent = ''
+  items.forEach((x, i) => parent.appendChild(build(x, i)))
+}
+async function openParticle(dir) {
+  let res = null
+  try { res = await window.api.particleDiagnose(dir) } catch (e) { res = null }
+  if (!res || !res.ok) {
+    const msg = (res && res.error) || 'Could not read that particle.'
+    const e = document.createElement('div'); e.className = 'pc-empty'; e.textContent = msg
+    $('pcList').prepend(e)
+    return
+  }
+  pcDir = dir; pcReportFile = res.reportFile; pcAsset = res.report.asset || ''
+  $('pcName').textContent = dir.split(/[\\/]/).pop()
+  setVerdict($('pcVerdict'), res.report.verdict)
+  $('pcSub').title = 'Unity values are the converter\'s plan, not read from the built prefab'
+  const sum = pcCountText(res.report.counts)
+  $('pcSub').textContent = pcAsset + ' \u00b7 Unreal was played for ' + res.report.secondsPlayed + ' s in the converter' + (sum ? ' \u00b7 ' + sum : '')
+  $('pcFindCount').textContent = String(res.count)
+  const fl = $('pcFindings')
+  if (!res.findings.length) {
+    fl.textContent = ''
+    const e = document.createElement('div'); e.className = 'pc-empty'
+    e.textContent = res.report.verdict === 'MATCHES' ? 'Nothing found. The converter\'s plan for Unity matches every value it measured in Unreal. The built prefab was not read back, so this does not prove it looks right.' : 'No rule applies to this report. The emitter list below still shows what was approximated.'
+    fl.appendChild(e)
+  } else {
+    pcRows(fl, res.findings, (f, i) => {
+      const r = document.createElement('div'); r.className = 'pc-find'
+      const n = document.createElement('div'); n.className = 'n'; n.textContent = String(i + 1)
+      const b = document.createElement('div'); b.className = 'b'
+      const h = document.createElement('div'); h.className = 'h'
+      const tg = document.createElement('span'); tg.className = 'tg'; tg.textContent = f.emitter
+      h.append(tg, document.createTextNode(f.title))
+      b.appendChild(h)
+      if (f.why) { const w = document.createElement('div'); w.textContent = f.why; b.appendChild(w) }
+      if (f.where) { const l = document.createElement('div'); l.className = 'lk'; const k = document.createElement('b'); k.textContent = 'Look at: '; const sp = document.createElement('span'); sp.textContent = f.where; l.append(k, sp); b.appendChild(l) }
+      r.append(n, b)
+      return r
+    })
+  }
+  const ems = res.report.emitters || []
+  $('pcEmCount').textContent = String(ems.length)
+  pcRows($('pcEmitters'), ems, e => {
+    const card = document.createElement('div'); card.className = 'pc-em'
+    const btn = document.createElement('button')
+    const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = e.name
+    const v = document.createElement('span'); setVerdict(v, e.verdict)
+    btn.append(nm, v); btn.insertAdjacentHTML('beforeend', '<svg viewBox="0 0 24 24"><path d="M7.41,8.58L12,13.17L16.59,8.58L18,10L12,16L6,10L7.41,8.58Z"/></svg>')
+    btn.onclick = () => card.classList.toggle('open')
+    const body = document.createElement('div'); body.className = 'bd-body'
+    if ((e.compare || []).length) {
+      const t = document.createElement('table'); t.className = 'pc-tbl'
+      const hd = document.createElement('tr')
+      ;['Setting', 'Unreal', 'Unity', 'Result'].forEach(x => { const th = document.createElement('th'); th.textContent = x; hd.appendChild(th) })
+      t.appendChild(hd)
+      e.compare.forEach(r => {
+        const tr = document.createElement('tr'); tr.className = r.status
+        const cells = [r.what, r.unreal, r.unity, ({ ok: 'plan matches', differs: 'differs', approx: 'approximate', unchecked: 'not checked' })[r.status] || r.status]
+        cells.forEach((x, i) => { const td = document.createElement('td'); td.textContent = x; if (i === 0) td.className = 'w'; if (i === 3) td.className = 'st'; tr.appendChild(td) })
+        t.appendChild(tr)
+      })
+      body.appendChild(t)
+    }
+    ;(e.issues || []).forEach(i => {
+      const d = document.createElement('div'); d.className = 'pc-iss'
+      const k = document.createElement('b'); k.textContent = i.kind
+      d.append(k, document.createTextNode(i.text)); body.appendChild(d)
+    })
+    if (!(e.compare || []).length && !(e.issues || []).length) { const d = document.createElement('div'); d.className = 'pc-iss'; d.textContent = 'Nothing found.'; body.appendChild(d) }
+    card.append(btn, body)
+    return card
+  })
+  $('pcChat').textContent = ''
+  $('pcListView').classList.remove('active')
+  $('pcDetail').classList.add('active')
+  $('page-check').scrollTop = 0
+}
+function pcAskNow(q) {
+  q = String(q || '').trim()
+  if (!q || !pcDir) return
+  $('pcAsk').value = ''
+  window.api.particleDiagnose(pcDir, q).then(res => {
+    const a = document.createElement('div'); a.className = 'pc-q'; a.textContent = q
+    const b = document.createElement('div'); b.className = 'pc-a'
+    b.textContent = res && res.ok ? res.answer : ((res && res.error) || 'No answer.')
+    $('pcChat').append(a, b)
+    b.scrollIntoView({ block: 'nearest' })
+  })
+}
+;[['What is wrong?', 'what is wrong'], ['Why is it static?', 'why is it static'], ['Colour', 'colour'], ['Lifetime', 'lifetime'], ['Count', 'count'], ['Size', 'size'], ['Rotation', 'rotation'], ['Simulation space', 'simulation space']].forEach(c => {
+  const b = document.createElement('button'); b.className = 'chipq'; b.textContent = c[0]; b.onclick = () => pcAskNow(c[1]); $('pcChips').appendChild(b)
+})
+$('pcAskBtn').onclick = () => pcAskNow($('pcAsk').value)
+$('pcAsk').addEventListener('keydown', e => { if (e.key === 'Enter') pcAskNow($('pcAsk').value) })
+$('pcBack').onclick = () => { $('pcDetail').classList.remove('active'); $('pcListView').classList.add('active'); loadParticles() }
+$('pcRefresh').onclick = loadParticles
+$('pcOpenDir').onclick = () => window.api.open(info.particles)
+$('pcBrowse').onclick = async () => {
+  const r = await window.api.particlePick()
+  if (r && r.ok) openParticle(r.dir)
+  else if (r && r.error) { const e = document.createElement('div'); e.className = 'pc-empty'; e.textContent = r.error; $('pcList').prepend(e) }
+}
+$('pcReport').onclick = () => { if (pcReportFile) window.api.open(pcReportFile) }
+$('pcFolder').onclick = () => { if (pcDir) window.api.open(pcDir) }
+$('pcAgain').onclick = () => { if (pcAsset) { $('niagaraPaths').value = pcAsset; showConverterSub('particle') } }
+document.querySelectorAll('.fx-tab').forEach(t => t.onclick = () => showFxTab(t.dataset.fx))
 
 async function showConverterSub(which) {
   if (isLockedMode(which)) {
@@ -2601,12 +2863,13 @@ const NEWS_DATE = 'Oct 24'
 const NEWS_FEATURED = { title: 'Version 3', sub: 'UEFN Files tab, Export to Unity into your project, particle conversion report, much more accurate particles, models with real shaders', date: 'Dec 20' }
 const NEWS_ROWS = 3
 const NEWS = [
+  { tag: 'Particles', date: 'Dec 20', title: 'Fix Assets checks particles', sub: 'See what differs from Unreal and ask about it.', body: 'Fix Assets now has two tabs, Shaders and Particles. Particles lists every converted particle that has a report. Pick one to see what differs from Unreal, most serious first, with where to look in the Unity Particle System, plus every emitter with its Unreal and Unity values. A box lets you ask short questions such as why an emitter is static, which are answered from the saved report by fixed rules and not by an AI. It compares the converter\'s numbers and does not render the effect, so a clean result does not prove the effect looks right.' },
   { tag: 'Files', date: 'Dec 20', title: 'UEFN Files tab', sub: 'Open your own folder of UEFN files.', body: 'The Files tab has a new UEFN Files entry. Pick a folder of uncooked UEFN assets, such as Fortnite content that was ported into UEFN, and the app scans it and shows it in the same Files layout: the folder tree, grid, search, filters, flat view, and the Preview and Properties viewers. Materials, particles, meshes, sounds and textures from that folder go through the same converters and exporters as the game files. After the scan, a pop-up counts everything your files refer to but the folder does not hold (missing project files, Fortnite game files and Unreal Engine files) and saves the full list as a text file. The refresh button picks a different folder.' },
   { tag: 'Unity', date: 'Dec 20', title: 'Export to Unity goes into your project', sub: 'Pick your Unity project once.', body: 'App Settings has a new Unity Project setting. Pick the folder that holds your Assets folder and Export to Unity saves straight into Assets/Fortnite Unity Converter in that project. Textures, sounds and models go into their own Textures, Sounds and Models folders. Converted shaders, particles and blueprints are copied into Shaders, Particles and Blueprints with their textures, meshes and script libraries, so they are ready to use when you switch to Unity. The Export to Unity button also matches Fortnite Porting\'s export button now.' },
   { tag: 'Particles', date: 'Dec 20', title: 'Particle conversion report', sub: 'See what is wrong with every particle.', body: 'Every particle conversion now saves a report next to the prefab. Each emitter gets a verdict (matches, approximate, inaccurate or not converted), a table comparing Unreal and Unity values for lifetime, spawn rate, burst size, particle count, size, simulation space, colour, renderers, starting speed, distance travelled, rotation and mesh spin, and a list of what could not be converted correctly. A full diagnostic log is saved beside it. The finished pop-up now shows a diagnosis under each particle: what differs from Unreal, most serious first. The full diagnosis is saved as a text file. It works from fixed rules, not an AI, so it only explains problems it has a rule for.' },
   { tag: 'Particles', date: 'Dec 20', title: 'Much more accurate particles', sub: 'Fewer invisible and wrong particles.', body: 'More than 20 particle fixes. Particles that never die in Unreal now live on in Unity instead of stopping after the 6 second replay, and looping cycles such as wing flaps keep moving. Random per-particle motion keeps its spread. Mesh particles keep their spin, mirrored meshes are no longer flat or invisible, meshes keep their vertex colours, texture arrays keep every slice, and renderers that Unreal does not draw are left out. GPU emitters that only kept their GPU shader are added as disabled placeholders with the colour and size curves that are still stored, instead of playing a guessed effect. Convert your particles again to pick this up.' },
   { tag: 'Model Viewer', date: 'Dec 20', title: 'Models with their real shaders and animations', sub: 'Preview meshes the way they look in game.', body: 'The Model Viewer now draws a model with its converted material shaders instead of plain grey, and shows a material report so you can see which slots were found. Animations play in the viewer, and the Files tab can export animations as .ueanim files for Blender.' },
-  { tag: 'Converter', date: 'Dec 20', title: 'Redesigned Converter, My Shaders and Fix Shaders', sub: 'Cleaner pages and the Porter inspector.', body: 'The Converter, My Shaders and Fix Shaders pages have a new layout, and converted shaders now come with the purple Porter inspector in Unity. The Converter Options gear moved next to the tabs it belongs to, and the three converter tabs sit in a short bar of their own.' },
+  { tag: 'Converter', date: 'Dec 20', title: 'Redesigned Converter, My Shaders and Fix Shaders', sub: 'Cleaner pages and the Porter inspector.', body: 'The Converter, My Shaders and Fix Assets pages have a new layout, and converted shaders now come with the purple Porter inspector in Unity. The Converter Options gear moved next to the tabs it belongs to, and the three converter tabs sit in a short bar of their own.' },
   { tag: 'Files', date: 'Dec 20', title: 'Fortnite 44.00 and a loading bar', sub: 'The file list loads with a progress bar.', body: 'Fortnite 44.00 files open again. The Files tab now loads the list in chunks and shows a progress bar with a percentage, in the same style as the start-up screen, instead of a spinning disc. Loading a UEFN folder shows exactly how many packages have been read. Loading the game files shows an estimated bar, because the game archives do not report how many files are left.' },
   { tag: 'App', date: 'Dec 20', title: 'New buttons and a quieter layout', sub: 'Primary buttons look better.', body: 'The purple buttons used for Convert, Scan and Load have a new look with a soft gloss and glow that lifts on hover and sinks when pressed. There is also a Reduce Animations setting that stops the pulsing glow, blinking dots and hover fades.' },
   { tag: 'App', date: 'Nov 10', title: 'First-time setup', sub: 'A guided setup on the first launch.', body: 'The small welcome pop-up is now a full setup with seven steps: Welcome, Theme, Fortnite files, Unity, Sign in, Quick tour and All set. Every step can be skipped, and Run setup again on the How to Use page opens it any time. How to Use is also bigger now, with the five steps from material to Unity shader, shortcuts to each tab, a fixes section and the video.' },
@@ -3811,6 +4074,7 @@ function renderFileInfo(extra) {
   else if (fileInfoShown) { setStatus(apiIdle); fileInfoShown = false }
   $('fileRebuild').disabled = fileSourceNow === 'uefn' ? ufBusy : fileBuilding || !fileState.helper || !fileState.archive
   $('fileRebuild').title = fileSourceNow === 'uefn' ? 'Pick a UEFN folder to load' : 'Re-read the Fortnite install'
+  $('fileRebuild').textContent = fileSourceNow === 'uefn' ? 'Browse' : 'Refresh'
   $('fileQuery').disabled = !fileState.count
   $('fileKind').disabled = !fileState.count
   $('fileKindBtn').disabled = !fileState.count
@@ -4629,6 +4893,7 @@ document.querySelectorAll('[data-go]').forEach(b => {
     if (g === 'installation' || g === 'application') { showTab('settings'); showSub(g); return }
     showTab(g)
     if (b.dataset.cv) showConverterSub(b.dataset.cv)
+    if (b.dataset.fx) showFxTab(b.dataset.fx)
   }
 })
 
@@ -5329,10 +5594,19 @@ init().then(runStartup)
 // ---- UEFN Files: the Files tab reading a folder of loose uncooked files instead of the game archives
 let fileSourceWant = 'game'
 let fileSourceNow = 'game'
+let fileSwitching = false
 async function switchFileSource() {
-  if (fileSourceWant === fileSourceNow) return
-  const r = await window.api.filesSource(fileSourceWant)
-  fileSourceNow = r && r.source ? r.source : fileSourceWant
+  // A click on another source while one is loading must not be overwritten when the first finishes
+  if (fileSwitching) return
+  fileSwitching = true
+  try {
+    while (fileSourceWant !== fileSourceNow) await switchFileSourceOnce()
+  } finally { fileSwitching = false }
+}
+async function switchFileSourceOnce() {
+  const wanted = fileSourceWant
+  const r = await window.api.filesSource(wanted)
+  fileSourceNow = r && r.source ? r.source : wanted
   fileKids = new Map()
   fileOpen = new Set([''])
   fileHist = ['']
