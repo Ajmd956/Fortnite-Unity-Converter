@@ -66,7 +66,7 @@ static class LooseFolder
 
     // ---- Diagnostics: written to the app's Console so a file that will not open can be explained ----
 
-    static void Out(string line)
+    public static void Out(string line)
     {
         Console.WriteLine("log: " + line);
         Console.Out.Flush();

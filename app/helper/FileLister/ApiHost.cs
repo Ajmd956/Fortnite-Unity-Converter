@@ -29,6 +29,8 @@ namespace FortnitePorting.MaterialPorter
     {
         public static void Log(string what, Stopwatch sw)
         {
+            if (LooseFolder.Folder.Length > 0 && sw.ElapsedMilliseconds >= 150)
+                LooseFolder.Out("[uefn-time] " + what + " " + sw.ElapsedMilliseconds + " ms");
         }
     }
 }
@@ -123,6 +125,8 @@ static class AssetExport
                         var wave = FortnitePorting.MaterialPorter.EditorPayload.TryWav(provider, stem);
                         if (wave is { Length: > 0 })
                         {
+                            wave = FortnitePorting.MaterialPorter.WavFile.Normalize(wave, out var waveNote);
+                            LooseFolder.Out("[uefn-sound] " + stem + ": " + waveNote);
                             var waveFile = Path.Combine(outRoot, name + ".wav");
                             await File.WriteAllBytesAsync(waveFile, wave);
                             return waveFile;
