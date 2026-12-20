@@ -516,6 +516,12 @@ textarea:focus,input[type=text]:focus{background:var(--input);}
 .row-card.off input,.row-card.off button,.row-card.off label{pointer-events:none;}
 .exp-kinds{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;}
 .exp-kinds .btn{height:36px;justify-content:center;border-radius:16px;border-color:var(--btn-border);}
+.exp-top{display:flex;align-items:flex-start;gap:14px;margin-bottom:16px;}
+.exp-ic{width:40px;height:40px;border-radius:50%;flex:none;display:grid;place-items:center;background:#c9a64a26;}
+.exp-ic svg{width:32px;height:32px;fill:#e0bb5a;}
+.exp-tx{flex:1;min-width:0;}
+.exp-tx h2{margin:0 0 4px;line-height:22px;}
+.exp-tx .upd-sub{margin:0;}
 .exp-list{display:flex;flex-direction:column;gap:6px;}
 .exp-item{display:flex;align-items:center;gap:10px;padding:8px 12px;background:var(--btn);border:1px solid var(--border);border-radius:12px;font-size:12px;}
 .exp-item .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
@@ -617,6 +623,10 @@ textarea:focus,input[type=text]:focus{background:var(--input);}
 .confirm-ico{width:22px;height:22px;color:#c9a64a;flex:none;}
 .confirm-ico.info{color:var(--cyan);}
 #noticeOverlay{background:#00001080;backdrop-filter:none;z-index:300;}
+#expOverlay{background:#00001080;backdrop-filter:none;z-index:300;}
+.exp-list{display:flex;flex-direction:column;gap:10px;padding:14px 16px;margin:0 0 16px;border-radius:12px;background:var(--sel);}
+.exp-list div{display:flex;align-items:flex-start;gap:10px;font-size:13px;line-height:18px;color:var(--text);}
+.exp-list div::before{content:"";width:6px;height:6px;border-radius:50%;background:#c9a64a;flex:none;margin-top:6px;}
 .upd-card{display:flex;align-items:center;gap:8px;margin:16px 8px 0;padding:10px 10px 10px 16px;background:var(--btn);border-radius:16px;box-shadow:var(--card-shadow);cursor:pointer;transition:background-color var(--fade);}
 .upd-card[hidden]{display:none;}
 .upd-card:hover{background:var(--btn-hover);}
@@ -1262,6 +1272,24 @@ body:not([data-tab="files"]) #fileRebuild{display:none;}
     <div class="su-body" id="suBody"></div>
     <div class="su-foot"><button class="btn ghost" id="suSkip">Skip setup</button><div style="flex:1"></div><button class="btn" id="suBack">Back</button><button class="btn primary" id="suNext">Next</button></div>
   </section>
+</div>
+
+<div class="overlay" id="expOverlay">
+  <div class="panel upd-panel">
+    <div class="exp-top">
+      <div class="exp-ic"><svg viewBox="0 0 24 24"><rect x="10.75" y="5.5" width="2.5" height="8.5" rx="1.25"/><circle cx="12" cy="18" r="1.5"/></svg></div>
+      <div class="exp-tx"><h2 id="expTitle">Enable experimental mode?</h2><div class="upd-sub" id="expLead"></div></div>
+    </div>
+    <div class="exp-list">
+      <div>It can give incomplete or wrong results.</div>
+      <div>Bugs in this mode are not supported, so please don't report them.</div>
+      <div>You use it at your own risk. It will get better over time.</div>
+    </div>
+    <div class="upd-btns">
+      <button class="btn" id="expNo">Cancel</button>
+      <button class="btn primary" id="expYes">Enable</button>
+    </div>
+  </div>
 </div>
 
 <div class="overlay" id="noticeOverlay">
@@ -2056,12 +2084,41 @@ function isLockedMode(which) {
 }
 function isLockedKind(kind) { return isLockedMode(kind === 'niagara' ? 'particle' : kind) }
 
-function showLocked() {
-  showNotice({
-    title: 'Experimental mode',
-    body: 'These modes are very experimental and have a lot of issues. They are not available on the public release. They will be available in the future.',
-    noRetry: true
-  })
+let expDone = null
+function askExperimental(name, what) {
+  $('expTitle').textContent = 'Enable the ' + name + '?'
+  $('expLead').textContent = what + ' This mode is still being built.'
+  $('expOverlay').classList.add('open')
+  $('expYes').focus()
+  return new Promise(resolve => { expDone = resolve })
+}
+function closeExperimental(answer) {
+  $('expOverlay').classList.remove('open')
+  const done = expDone
+  expDone = null
+  if (done) done(answer)
+}
+$('expYes').onclick = () => closeExperimental(true)
+$('expNo').onclick = () => closeExperimental(false)
+$('expOverlay').addEventListener('mousedown', e => { if (e.target === $('expOverlay')) closeExperimental(false) })
+document.addEventListener('keydown', e => {
+  if (!$('expOverlay').classList.contains('open')) return
+  if (e.key === 'Escape') { e.preventDefault(); closeExperimental(false) }
+  else if (e.key === 'Enter') { e.preventDefault(); closeExperimental(true) }
+})
+const EXP_INFO = {
+  particle: { name: 'Particle Converter', what: 'Converts Niagara particle systems to Unity.', box: 'setExpParticle', key: 'expParticle' },
+  blueprint: { name: 'Blueprint Converter', what: 'Converts sky domes and props to Unity prefabs.', box: 'setExpBlueprint', key: 'expBlueprint' }
+}
+async function showLocked(which) {
+  const m = EXP_INFO[which] || EXP_INFO.particle
+  if (!(await askExperimental(m.name, m.what))) return false
+  $('setExperimental').checked = true
+  $(m.box).checked = true
+  applyExp()
+  await saveSetting({ showExperimental: true, [m.key]: true })
+  applyBuildLocks()
+  return true
 }
 
 function applyBuildLocks() {
@@ -2167,10 +2224,9 @@ function swapActive(items, isTarget, immediate) {
   show()
 }
 
-function showConverterSub(which) {
+async function showConverterSub(which) {
   if (isLockedMode(which)) {
-    showLocked()
-    return
+    if (!(await showLocked(which))) return
   }
   showTab('converter')
   document.querySelectorAll('.cv-tab').forEach(t => t.classList.toggle('active', t.dataset.cv === which))
@@ -3259,7 +3315,8 @@ function applyExp() {
 $('setExperimental').onchange = () => { applyExp(); saveSetting({ showExperimental: $('setExperimental').checked }).then(applyBuildLocks); syncToggleLabels() }
 async function confirmExperimental(id, key, name) {
   const box = $(id)
-  if (box.checked && !(await askConfirm('Warning', 'Are you sure you wish to enable the ' + name + '? It is very experimental and we cannot ensure it will work well.', 'Enable', true))) {
+  const m = EXP_INFO[key === 'expParticle' ? 'particle' : 'blueprint']
+  if (box.checked && !(await askExperimental(m.name, m.what))) {
     box.checked = false
     syncToggleLabels()
     return
@@ -3320,7 +3377,7 @@ $('clearNiagara').onclick = () => {
 
 $('niagaraBtn').onclick = async () => {
   if (running) return
-  if (isLockedMode('particle')) { showLocked(); return }
+  if (isLockedMode('particle')) { await showLocked('particle'); return }
   const materials = $('niagaraPaths').value.split('\n').map(s => s.trim()).filter(Boolean)
   if (!materials.length) {
     addLine('paste at least one Niagara system path first')
@@ -3340,7 +3397,7 @@ $('pasteBlueprint').onclick = async () => {
 $('clearBlueprint').onclick = () => { $('blueprintPaths').value = '' }
 $('blueprintBtn').onclick = async () => {
   if (running) return
-  if (isLockedMode('blueprint')) { showLocked(); return }
+  if (isLockedMode('blueprint')) { await showLocked('blueprint'); return }
   const paths = $('blueprintPaths').value.split('\n').map(s => s.trim()).filter(Boolean)
   if (!paths.length) {
     addLine('paste at least one Blueprint path first')
@@ -4290,8 +4347,9 @@ function addLabelFor(paths) {
 function addToConvert(paths) {
   let objects = paths.map(p => ({ obj: toObjectPath(p), kind: convertKindOf(p) })).filter(x => x.obj)
   lockedBlocked = objects.filter(x => isLockedKind(x.kind)).length
+  const firstLocked = objects.find(x => isLockedKind(x.kind))
   objects = objects.filter(x => !isLockedKind(x.kind))
-  if (lockedBlocked) showLocked()
+  if (lockedBlocked) showLocked(firstLocked.kind === 'niagara' ? 'particle' : 'blueprint')
   let added = 0
   ;[['materials', 'shader'], ['niagaraPaths', 'niagara'], ['blueprintPaths', 'blueprint']].forEach(([id, kind]) => {
     const box = $(id)
