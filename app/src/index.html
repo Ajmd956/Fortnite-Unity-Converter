@@ -5664,6 +5664,7 @@ init().then(runStartup)
 let fileSourceWant = 'game'
 let fileSourceNow = 'game'
 let fileSwitching = false
+const fileSpots = {}      // the folder each source (game, uefn) was in when you left it
 async function switchFileSource() {
   // A click on another source while one is loading must not be overwritten when the first finishes
   if (fileSwitching) return
@@ -5674,13 +5675,15 @@ async function switchFileSource() {
 }
 async function switchFileSourceOnce() {
   const wanted = fileSourceWant
+  fileSpots[fileSourceNow] = { dir: fileDir, hist: fileHist.slice(), at: fileHistAt }
   const r = await window.api.filesSource(wanted)
   fileSourceNow = r && r.source ? r.source : wanted
+  const spot = fileSpots[fileSourceNow]
   fileKids = new Map()
   fileOpen = new Set([''])
-  fileHist = ['']
-  fileHistAt = 0
-  fileDir = ''
+  fileHist = spot ? spot.hist : ['']
+  fileHistAt = spot ? spot.at : 0
+  fileDir = spot ? spot.dir : ''
   fileSel.clear()
   fileVfsSel.clear()
   fileAnchor = -1
@@ -5725,6 +5728,7 @@ async function ufScan(folder) {
   fileHist = ['']
   fileHistAt = 0
   fileDir = ''
+  delete fileSpots.uefn
   goDir('')
   const headerNote = res.scan.version && res.scan.version.ue5 ? ', UE5 file version ' + res.scan.version.ue5 : ''
   const tableNote = (res.scan.textReadFiles || 0) > (res.scan.nameTableFiles || 0) ? ' — most files had no name table, so some may be filed under the wrong type' : ''

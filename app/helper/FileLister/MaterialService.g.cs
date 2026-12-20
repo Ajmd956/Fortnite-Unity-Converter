@@ -119,6 +119,13 @@ public sealed class MaterialService
         else if (p.StartsWith("/Engine/")) tries.Add("Engine/Content/" + p[8..]);
         else if (!p.StartsWith("/")) tries.Add(p);
         try { tries.Add(provider.FixPath(p)); } catch { /* not a mount path */ }
+        // a loose UEFN file is also known as "<ProjectName>/UEFN_Stuff/...", the name its references use
+        if (LooseFolder.Folder.Length > 0 && p.StartsWith("/"))
+        {
+            var plain = p.TrimStart('/');
+            tries.Add(plain);
+            try { tries.Add(provider.FixPath(plain)); } catch { /* not a mount path */ }
+        }
         foreach (var t in tries)
         {
             var baseKey = t;
@@ -706,7 +713,7 @@ public sealed class MaterialService
         catch { }
         try
         {
-            LooseFolder.Out("[uefn-texture] " + path + ": no editor image found, using the 256 px package thumbnail");
+            LooseFolder.Out("[uefn-texture] " + path + ": no editor image found, using the 256 px package thumbnail [payloads] " + EditorPayload.Summarize(game.Provider, path));
         }
         catch { }
         try
@@ -753,6 +760,12 @@ public sealed class MaterialService
             sx = source?["SizeX"]?.Value<int>() ?? 0;
             sy = source?["SizeY"]?.Value<int>() ?? 0;
             format = source?["Format"]?.ToString() ?? "";
+            if (sx <= 0 || sy <= 0)
+            {
+                var imported = jo["Properties"]?["ImportedSize"];
+                sx = imported?["X"]?.Value<int>() ?? 0;
+                sy = imported?["Y"]?.Value<int>() ?? 0;
+            }
         }
         catch { }
         var grey = format.IndexOf("G8", StringComparison.OrdinalIgnoreCase) >= 0;
@@ -765,10 +778,17 @@ public sealed class MaterialService
                 var side = (int)Math.Sqrt(raw.Length);
                 if (side * side == raw.Length) { sx = side; sy = side; }
             }
-            else if ((bgra || rgba) && raw.Length >= 64 && raw.Length % 4 == 0)
+            else if ((bgra || rgba || format.Length == 0) && raw.Length >= 16 && raw.Length % 4 == 0)
             {
                 var side = (int)Math.Sqrt(raw.Length / 4);
                 if (side * side * 4 == raw.Length) { sx = side; sy = side; }
+                else
+                {
+                    // not square: the width and height that are powers of two and closest to square
+                    var texels = raw.Length / 4;
+                    for (var w = 1; w <= 16384; w *= 2)
+                        if (texels % w == 0 && texels / w is var h && (h & (h - 1)) == 0 && w >= h) { sx = w; sy = h; break; }
+                }
             }
         }
         if (sx <= 0 || sy <= 0) return null;

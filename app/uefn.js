@@ -31,7 +31,7 @@ const FOLDER = [
 const CLASS_TOKENS = [
   ['NiagaraSystem', 'particle'], ['NiagaraEmitter', 'particle'], ['ParticleSystem', 'particle'],
   ['SkeletalMesh', 'mesh'], ['StaticMesh', 'mesh'],
-  ['SoundWave', 'sound'], ['SoundCue', 'sound'],
+  ['SoundCue', 'sound'], ['SoundWave', 'sound'],
   ['MaterialInstanceConstant', 'shader'], ['MaterialParameterCollection', 'shader'], ['Material', 'shader'],
   ['Texture2D', 'texture'], ['TextureCube', 'texture'],
   ['CurveLinearColor', 'other'], ['CurveFloat', 'other'], ['Blueprint', 'other']
@@ -145,6 +145,8 @@ function findUnderOtherRoot(parts, byRel, dirs) {
 function classify(name, rel, tokens) {
   const base = name.toLowerCase()
   for (const [pre, cls, cat] of PREFIX) if (base.startsWith(pre)) return { cls, cat, how: 'name' }
+  // UEFN names a cue "<Sound>_Cue". It has no audio of its own, so it belongs in the Sound Cue viewer, not the wave player
+  if (/_cue$/.test(base) || tokens.has('SoundNodeWavePlayer')) return { cls: 'SoundCue', cat: 'sound', how: 'name' }
   const parts = slash(rel).toLowerCase().split('/')
   parts.pop()
   for (let i = parts.length - 1; i >= 0; i--) {

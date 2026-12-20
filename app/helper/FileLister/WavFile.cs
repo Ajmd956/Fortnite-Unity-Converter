@@ -90,6 +90,8 @@ static class WavFile
                     part.Rate = BinaryPrimitives.ReadInt32LittleEndian(raw.AsSpan(body + 4));
                     part.Bits = BinaryPrimitives.ReadUInt16LittleEndian(raw.AsSpan(body + 14));
                     if (part.Tag == 0xFFFE) part.Tag = length >= 26 ? BinaryPrimitives.ReadUInt16LittleEndian(raw.AsSpan(body + 24)) : 1;
+                    // UEFN waves carry tag 0xFFFF with a plain 16-byte format chunk: it is ordinary PCM (32-bit ones are float)
+                    if (part.Tag == 0xFFFF) part.Tag = part.Bits == 32 ? 3 : 1;
                     hasFormat = true;
                 }
                 else if (id == "data")

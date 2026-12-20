@@ -1,4 +1,9 @@
 ## Version 3
+- UEFN sound cues: a file named "..._Cue" (or one that holds a wave-player node) is now listed as a Sound Cue, with the cue icon, and opens in the Sound Cue viewer like on the Files tab, instead of being treated as a sound wave
+- UEFN sounds: waves that declare format tag 65535 (plain 16-bit audio) are now rewritten with a correct header, so they play
+- UEFN materials: a material instance whose parent is named under the project name ("/DogPack_.../UEFN_Stuff/...") now finds that parent, and project material functions are found the same way
+- UEFN Files tab: it remembers the folder you were in when you switch to another tab and back
+- UEFN textures: when no editor image is found, the Console line now includes what the file's data blocks hold, so the decoder can be fixed from it
 - UEFN materials: an uncooked material or material function is read from its own .uasset, where UEFN keeps the node graph, instead of looking for a separate editor file that UEFN packs do not have. This is what gave "No editor graph" in the Material Viewer
 - UEFN models: opening a model now also logs a [uefn-mesh] line with what its package's data holds, and saves each unpacked data block as a .bin file in the app's uefn-dump folder, so the mesh reader can be written from the real layout
 - UEFN missing-files pop-up: Unreal Engine files and references that never export anything (Niagara effect types, HLOD layers, string tables, physical materials, light components) are now listed apart as skipped, and the pop-up counts only your project files and Fortnite game files. The saved list keeps all four groups
