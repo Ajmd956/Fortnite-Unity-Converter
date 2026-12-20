@@ -638,6 +638,32 @@ textarea:focus,input[type=text]:focus{background:var(--input);}
 .pc-tbl tr.ok td.st{color:var(--ok);}
 .pc-iss{margin-top:8px;font-size:12px;color:var(--muted);line-height:1.5;}
 .pc-iss b{color:var(--warn);font-weight:600;margin-right:4px;}
+.pc-back{align-self:flex-start;height:28px;padding:0 12px 0 6px;border:none;border-radius:14px;background:transparent;color:var(--muted);font-size:13px;cursor:pointer;display:inline-flex;align-items:center;gap:2px;}
+.pc-back:hover{background:var(--btn-hover);color:var(--text);}
+.pc-back svg{width:18px;height:18px;fill:currentColor;}
+.pc-lead{font-size:14px;color:var(--text);line-height:1.5;}
+.pc-stats{display:flex;flex-wrap:wrap;gap:8px;}
+.pc-stat{display:flex;align-items:baseline;gap:8px;padding:8px 14px;border-radius:12px;background:#13111A;}
+.pc-stat b{font-size:20px;font-weight:600;line-height:1;}
+.pc-stat span{font-size:12px;color:var(--muted);}
+.pc-stat.st-m b{color:var(--ok);}
+.pc-stat.st-a b{color:var(--warn);}
+.pc-stat.st-i b,.pc-stat.st-n b{color:var(--bad);}
+.pc-legend{display:flex;flex-direction:column;gap:5px;font-size:12px;color:var(--muted);line-height:1.5;}
+.pc-legend .vd{display:inline-block;margin-right:8px;min-width:84px;text-align:center;}
+.pc-meta{display:flex;flex-direction:column;gap:2px;font-size:12px;color:var(--muted);line-height:1.6;padding-top:8px;border-top:1px solid var(--border);}
+.pc-meta b{color:var(--dim);font-weight:500;margin-right:6px;}
+.pc-meta .as{word-break:break-all;}
+.pc-find .b .top{display:flex;align-items:center;gap:6px;margin-bottom:4px;}
+.pc-find .b .top .tg{margin-right:0;}
+.pc-find .b .h{margin-bottom:2px;}
+.pc-em>button .sm{font-weight:400;font-size:12px;color:var(--muted);}
+.pc-fold>button{display:flex;align-items:center;gap:8px;width:100%;padding:0;border:none;background:transparent;color:var(--text);text-align:left;cursor:pointer;}
+.pc-fold>button .rc-text{flex:1;}
+.pc-fold>button svg{flex:none;width:18px;height:18px;fill:var(--dim);transition:transform .15s;}
+.pc-fold.open>button svg{transform:rotate(180deg);}
+.pc-fold .fold-body{display:none;flex-direction:column;gap:8px;margin-top:8px;}
+.pc-fold.open .fold-body{display:flex;}
 .pc-chips{display:flex;flex-wrap:wrap;gap:6px;}
 .pc-chips .chipq{height:30px;padding:0 12px;border:none;border-radius:15px;background:#13111A;color:var(--text);font-size:12px;cursor:pointer;}
 .pc-chips .chipq:hover{background:var(--btn-hover);}
@@ -1180,30 +1206,36 @@ body:not([data-tab="files"]) #fileRebuild{display:none;}
           <div class="row-card col">
             <div class="rc-head"><div class="rc-text"><div class="rc-title" style="font-weight:600">Converted particles</div><div class="rc-desc">Pick one to compare it with Unreal and see what to change.</div></div>
               <span class="bd" id="pcCount">0 particles</span>
-              <div class="rc-ctl"><button class="btn sm" id="pcRefresh">Refresh</button><button class="btn sm" id="pcBrowse">Browse</button><button class="btn sm" id="pcOpenDir">Open folder</button></div></div>
+              <div class="rc-ctl"><button class="btn sm" id="pcRefresh">Refresh</button><button class="btn sm" id="pcBrowse" title="Pick a converted particle folder from anywhere">Browse</button><button class="btn sm" id="pcOpenDir" title="Open the folder that holds your converted particles">Open folder</button></div></div>
+            <div class="pc-legend"><div><span class="vd vd-i">Inaccurate</span>values differ noticeably from Unreal</div><div><span class="vd vd-a">Approximate</span>close, with small differences</div><div><span class="vd vd-m">Plan matches</span>the converter's numbers equal Unreal's. This is not a look at the effect itself</div></div>
             <div class="pc-list" id="pcList"></div>
           </div>
-          <div class="hint" style="padding:0 4px">Every particle conversion saves a report. Particles converted with an older version have none, so convert them again. &ldquo;Plan matches&rdquo; means the values the converter gave Unity equal what it measured in Unreal. It does not read the built prefab or render anything.</div>
+          <div class="hint" style="padding:0 4px">Every particle conversion saves a report. Particles converted with an older version have none, so convert them again.</div>
         </div>
         <div id="pcDetail" class="fx-pane">
+          <button class="pc-back" id="pcBack"><svg viewBox="0 0 24 24"><path d="M15.41,16.58L10.83,12L15.41,7.41L14,6L8,12L14,18L15.41,16.58Z"/></svg>All particles</button>
           <div class="row-card col">
             <div class="pc-head"><span class="nm" id="pcName"></span><span class="vd" id="pcVerdict"></span><span class="sp"></span>
-              <button class="btn sm" id="pcBack">All particles</button><button class="btn sm" id="pcReport">Open report</button><button class="btn sm" id="pcFolder">Folder</button><button class="btn primary sm" id="pcAgain">Convert again</button></div>
-            <div class="pc-sub" id="pcSub"></div>
+              <button class="btn sm" id="pcReport" title="Open the saved report as a text file">Open report</button><button class="btn sm" id="pcFolder" title="Open this particle's folder">Open folder</button><button class="btn primary sm" id="pcAgain" title="Convert this particle again to pick up converter fixes">Convert again</button></div>
+            <div class="pc-lead" id="pcLead"></div>
+            <div class="pc-stats" id="pcStats"></div>
+            <div class="pc-meta" id="pcSub"></div>
           </div>
           <div class="row-card col">
-            <div class="rc-head"><div class="rc-text"><div class="rc-title" style="font-weight:600">What differs from Unreal</div><div class="rc-desc">Most serious first, with where to look in Unity.</div></div><span class="bd" id="pcFindCount">0</span></div>
+            <div class="rc-head"><div class="rc-text"><div class="rc-title" style="font-weight:600">What to look at</div><div class="rc-desc">Most serious first. Each one says where to change it in Unity.</div></div><span class="bd" id="pcFindCount">0</span></div>
             <div class="pc-list" id="pcFindings" style="max-height:none"></div>
           </div>
           <div class="row-card col">
-            <div class="rc-head"><div class="rc-text"><div class="rc-title" style="font-weight:600">Unreal against Unity, per emitter</div><div class="rc-desc">The values the converter measured in Unreal and the values it gave Unity.</div></div><span class="bd" id="pcEmCount">0</span></div>
+            <div class="rc-head"><div class="rc-text"><div class="rc-title" style="font-weight:600">Every emitter, Unreal against Unity</div><div class="rc-desc">An emitter is one part of the effect. Open one to see its values side by side.</div></div><span class="bd" id="pcEmCount">0</span></div>
             <div class="pc-list" id="pcEmitters" style="max-height:none"></div>
           </div>
-          <div class="row-card col">
-            <div class="rc-text"><div class="rc-title" style="font-weight:600">Ask about this particle</div><div class="rc-desc">Short questions like &ldquo;why is Sparks static&rdquo;. Answers come from the saved report, not an AI.</div></div>
-            <div class="pc-chips" id="pcChips"></div>
-            <div class="pc-ask"><input type="text" id="pcAsk" spellcheck="false" placeholder="Ask, for example: why is CenterMesh static?"><button class="btn primary" id="pcAskBtn">Ask</button></div>
-            <div class="pc-chat" id="pcChat"></div>
+          <div class="row-card col pc-fold" id="pcAskCard">
+            <button id="pcAskFold"><div class="rc-text"><div class="rc-title" style="font-weight:600">Ask a question</div><div class="rc-desc">Optional. Short questions like &ldquo;why is Sparks static&rdquo;. Answers come from the saved report, not an AI.</div></div><svg viewBox="0 0 24 24"><path d="M7.41,8.58L12,13.17L16.59,8.58L18,10L12,16L6,10L7.41,8.58Z"/></svg></button>
+            <div class="fold-body">
+              <div class="pc-chips" id="pcChips"></div>
+              <div class="pc-ask"><input type="text" id="pcAsk" spellcheck="false" placeholder="Ask, for example: why is CenterMesh static?"><button class="btn primary" id="pcAskBtn">Ask</button></div>
+              <div class="pc-chat" id="pcChat"></div>
+            </div>
           </div>
         </div>
       </div>
@@ -2458,9 +2490,29 @@ async function openParticle(dir) {
   $('pcName').textContent = dir.split(/[\\/]/).pop()
   setVerdict($('pcVerdict'), res.report.verdict)
   const rb = res.report.readback
-  $('pcSub').title = rb && rb.state === 'ok' ? 'The table shows the converter\'s plan. Unity also played the built prefab and its measurements are compared with Unreal below.' : 'Unity values are the converter\'s plan, not read from the built prefab'
-  const sum = pcCountText(res.report.counts)
-  $('pcSub').textContent = pcAsset + ' \u00b7 Unreal was played for ' + res.report.secondsPlayed + ' s in the converter' + (sum ? ' \u00b7 ' + sum : '') + (rb && rb.state === 'ok' ? ' \u00b7 Unity read back: ' + rb.agree + ' of ' + rb.checked + ' measurements agree' : ' \u00b7 Unity not read back')
+  const lead = $('pcLead')
+  const nMiss = res.findings.filter(f => f.severity === 0).length
+  const nDiff = res.findings.filter(f => f.severity === 1).length
+  const nClose = res.findings.filter(f => f.severity >= 2).length
+  const parts = []
+  if (nMiss) parts.push(nMiss + ' missing')
+  if (nDiff) parts.push(nDiff + ' different')
+  if (nClose) parts.push(nClose + ' close')
+  lead.textContent = res.findings.length ? res.findings.length + (res.findings.length === 1 ? ' thing differs' : ' things differ') + ' from Unreal' + (parts.length ? ': ' + parts.join(', ') : '') + '.' : 'Nothing differs from Unreal in the converter\'s plan.'
+  const stats = $('pcStats'); stats.textContent = ''
+  ;[['INACCURATE', 'st-i', 'inaccurate'], ['NOT CONVERTED', 'st-n', 'not converted'], ['APPROXIMATE', 'st-a', 'approximate'], ['MATCHES', 'st-m', 'plan matches']].forEach(c => {
+    const n = (res.report.counts || {})[c[0]] || 0
+    if (!n) return
+    const d = document.createElement('div'); d.className = 'pc-stat ' + c[1]
+    const b = document.createElement('b'); b.textContent = String(n)
+    const sp = document.createElement('span'); sp.textContent = (n === 1 ? 'emitter ' : 'emitters ') + c[2]
+    d.append(b, sp); stats.appendChild(d)
+  })
+  const meta = $('pcSub'); meta.textContent = ''
+  const metaRow = (k, v, cls) => { const r = document.createElement('div'); if (cls) r.className = cls; const b = document.createElement('b'); b.textContent = k; r.append(b, document.createTextNode(v)); meta.appendChild(r) }
+  metaRow('Asset', pcAsset, 'as')
+  metaRow('Unreal', 'played for ' + res.report.secondsPlayed + ' s in the converter')
+  metaRow('Unity', rb && rb.state === 'ok' ? 'the built prefab was measured: ' + rb.agree + ' of ' + rb.checked + ' measurements agree with Unreal' : 'not measured, so the Unity values are the converter\'s plan')
   $('pcFindCount').textContent = String(res.count)
   const fl = $('pcFindings')
   if (!res.findings.length) {
@@ -2473,34 +2525,48 @@ async function openParticle(dir) {
       const r = document.createElement('div'); r.className = 'pc-find'
       const n = document.createElement('div'); n.className = 'n'; n.textContent = String(i + 1)
       const b = document.createElement('div'); b.className = 'b'
-      const h = document.createElement('div'); h.className = 'h'
+      const top = document.createElement('div'); top.className = 'top'
+      const sv = document.createElement('span'); sv.className = 'vd ' + (f.severity === 0 ? 'vd-n' : f.severity === 1 ? 'vd-i' : 'vd-a'); sv.textContent = f.severity === 0 ? 'Missing' : f.severity === 1 ? 'Differs' : 'Close'
       const tg = document.createElement('span'); tg.className = 'tg'; tg.textContent = f.emitter
-      h.append(tg, document.createTextNode(f.title))
-      b.appendChild(h)
+      top.append(sv, tg)
+      const h = document.createElement('div'); h.className = 'h'; h.textContent = f.title
+      b.append(top, h)
       if (f.why) { const w = document.createElement('div'); w.textContent = f.why; b.appendChild(w) }
-      if (f.where) { const l = document.createElement('div'); l.className = 'lk'; const k = document.createElement('b'); k.textContent = 'Look at: '; const sp = document.createElement('span'); sp.textContent = f.where; l.append(k, sp); b.appendChild(l) }
+      if (f.where) {
+        const l = document.createElement('div'); l.className = 'lk'
+        const k = document.createElement('b'); k.textContent = (/^Unity Particle System/.test(f.where) ? 'Where to look in Unity: ' : /^Not fixable/.test(f.where) ? 'Can it be fixed: ' : 'What to do: ')
+        const sp = document.createElement('span'); sp.textContent = f.where.replace(/^Unity Particle System > /, '')
+        l.append(k, sp); b.appendChild(l)
+      }
       r.append(n, b)
       return r
     })
   }
-  const ems = res.report.emitters || []
+  const rank = { 'NOT CONVERTED': 0, INACCURATE: 1, APPROXIMATE: 2, MATCHES: 3 }
+  const ems = (res.report.emitters || []).map((e, i) => [e, i]).sort((a, b) => ((rank[a[0].verdict] === undefined ? 2 : rank[a[0].verdict]) - (rank[b[0].verdict] === undefined ? 2 : rank[b[0].verdict])) || a[1] - b[1]).map(x => x[0])
   $('pcEmCount').textContent = String(ems.length)
-  pcRows($('pcEmitters'), ems, e => {
-    const card = document.createElement('div'); card.className = 'pc-em'
+  pcRows($('pcEmitters'), ems, (e, idx) => {
+    const card = document.createElement('div'); card.className = 'pc-em' + (idx === 0 && e.verdict !== 'MATCHES' ? ' open' : '')
     const btn = document.createElement('button')
     const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = e.name
+    const cmp = e.compare || []
+    const nd = cmp.filter(r => r.status === 'differs').length
+    const na = cmp.filter(r => r.status === 'approx').length
+    const sm = document.createElement('span'); sm.className = 'sm'
+    sm.textContent = [nd ? nd + ' differ' + (nd === 1 ? 's' : '') : '', na ? na + ' close' : ''].filter(Boolean).join(', ')
     const v = document.createElement('span'); setVerdict(v, e.verdict)
-    btn.append(nm, v); btn.insertAdjacentHTML('beforeend', '<svg viewBox="0 0 24 24"><path d="M7.41,8.58L12,13.17L16.59,8.58L18,10L12,16L6,10L7.41,8.58Z"/></svg>')
+    btn.append(nm, sm, v); btn.insertAdjacentHTML('beforeend', '<svg viewBox="0 0 24 24"><path d="M7.41,8.58L12,13.17L16.59,8.58L18,10L12,16L6,10L7.41,8.58Z"/></svg>')
     btn.onclick = () => card.classList.toggle('open')
     const body = document.createElement('div'); body.className = 'bd-body'
     if ((e.compare || []).length) {
       const t = document.createElement('table'); t.className = 'pc-tbl'
       const hd = document.createElement('tr')
-      ;['Setting', 'Unreal', 'Unity', 'Result'].forEach(x => { const th = document.createElement('th'); th.textContent = x; hd.appendChild(th) })
+      ;['Setting', 'In Unreal', 'In Unity', 'Result'].forEach(x => { const th = document.createElement('th'); th.textContent = x; hd.appendChild(th) })
       t.appendChild(hd)
-      e.compare.forEach(r => {
+      const order = { differs: 0, approx: 1, unchecked: 2, ok: 3 }
+      e.compare.map((r, k) => [r, k]).sort((a, b) => ((order[a[0].status] === undefined ? 2 : order[a[0].status]) - (order[b[0].status] === undefined ? 2 : order[b[0].status])) || a[1] - b[1]).map(x => x[0]).forEach(r => {
         const tr = document.createElement('tr'); tr.className = r.status
-        const cells = [r.what, r.unreal, r.unity, ({ ok: 'plan matches', differs: 'differs', approx: 'approximate', unchecked: 'not checked' })[r.status] || r.status]
+        const cells = [r.what, r.unreal, r.unity, ({ ok: 'matches', differs: 'differs', approx: 'close', unchecked: 'not checked' })[r.status] || r.status]
         cells.forEach((x, i) => { const td = document.createElement('td'); td.textContent = x; if (i === 0) td.className = 'w'; if (i === 3) td.className = 'st'; tr.appendChild(td) })
         t.appendChild(tr)
       })
@@ -2516,6 +2582,7 @@ async function openParticle(dir) {
     return card
   })
   $('pcChat').textContent = ''
+  $('pcAskCard').classList.remove('open')
   $('pcListView').classList.remove('active')
   $('pcDetail').classList.add('active')
   $('page-check').scrollTop = 0
@@ -2535,6 +2602,7 @@ function pcAskNow(q) {
 ;[['What is wrong?', 'what is wrong'], ['Why is it static?', 'why is it static'], ['Colour', 'colour'], ['Lifetime', 'lifetime'], ['Count', 'count'], ['Size', 'size'], ['Rotation', 'rotation'], ['Simulation space', 'simulation space']].forEach(c => {
   const b = document.createElement('button'); b.className = 'chipq'; b.textContent = c[0]; b.onclick = () => pcAskNow(c[1]); $('pcChips').appendChild(b)
 })
+$('pcAskFold').onclick = () => $('pcAskCard').classList.toggle('open')
 $('pcAskBtn').onclick = () => pcAskNow($('pcAsk').value)
 $('pcAsk').addEventListener('keydown', e => { if (e.key === 'Enter') pcAskNow($('pcAsk').value) })
 $('pcBack').onclick = () => { $('pcDetail').classList.remove('active'); $('pcListView').classList.add('active'); loadParticles() }
