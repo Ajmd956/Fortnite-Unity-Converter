@@ -114,7 +114,7 @@ static class AssetExport
                 }
                 case "sound":
                 {
-                    var obj = provider.LoadPackageObject(stem);
+                    var obj = LooseFolder.LoadObject(provider, stem);
                     obj.Decode(true, out var format, out var data);
                     if (data is null || data.Length == 0)
                         obj.Decode(false, out format, out data);
@@ -178,7 +178,7 @@ static class AssetExport
                         try { return await TextureFileAsync(stem, outRoot, 0); }
                         catch (Exception fastPathError) when (fastPathError is not FileNotFoundException) { }
                     }
-                    var obj = kind == "model" ? ResolveMesh(provider, stem) : provider.LoadPackageObject(stem);
+                    var obj = kind == "model" ? ResolveMesh(provider, stem) : LooseFolder.LoadObject(provider, stem);
                     try
                     {
                     var results = await RunWithDiag(provider, stem, obj, kind == "model", () => RunWithRetry(
@@ -202,7 +202,7 @@ static class AssetExport
                 }
                 case "anim":
                 {
-                    var animAsset = provider.LoadPackageObject(stem) as UAnimationAsset ?? throw new InvalidDataException("this asset is not an animation");
+                    var animAsset = LooseFolder.LoadObject(provider, stem) as UAnimationAsset ?? throw new InvalidDataException("this asset is not an animation");
                     var animFile = Path.Combine(outRoot, name + ".anim.json");
                     string animJson;
                     try { animJson = AnimationJson(animAsset); }
@@ -215,7 +215,7 @@ static class AssetExport
                 {
                     // the Files page and Model Viewer animation export: a .ueanim (UE Format) file, the same file Fortnite Porting
                     // writes, which Blender's UE Format add-on imports by dragging it into the viewport
-                    var exportAnim = provider.LoadPackageObject(stem) as UAnimationAsset ?? throw new InvalidDataException("this asset is not an animation");
+                    var exportAnim = LooseFolder.LoadObject(provider, stem) as UAnimationAsset ?? throw new InvalidDataException("this asset is not an animation");
                     var animWork = Path.Combine(Path.GetTempPath(), "fuc_anim_" + Guid.NewGuid().ToString("N"));
                     Directory.CreateDirectory(animWork);
                     try
@@ -417,7 +417,7 @@ static class AssetExport
             CUE4Parse.Globals.FatalObjectSerializationErrors = true;
             try
             {
-                foreach (var lazy in provider.LoadPackage(stem).ExportsLazy)
+                foreach (var lazy in LooseFolder.LoadPackage(provider, stem).ExportsLazy)
                 {
                     var export = lazy.Value;
                     switch (export)
@@ -445,12 +445,12 @@ static class AssetExport
 
     static UObject ResolveMesh(IFileProvider provider, string stem)
     {
-        var obj = provider.LoadPackageObject(stem);
+        var obj = LooseFolder.LoadObject(provider, stem);
         if (obj is UStaticMesh sm0 && sm0.RenderData?.LODs is null)
         {
             try
             {
-                var alt = provider.LoadPackage(stem).GetExports().OfType<UStaticMesh>().FirstOrDefault(m => m.RenderData?.LODs is not null);
+                var alt = LooseFolder.LoadPackage(provider, stem).GetExports().OfType<UStaticMesh>().FirstOrDefault(m => m.RenderData?.LODs is not null);
                 if (alt is not null) return alt;
             }
             catch (Exception) { }
@@ -479,12 +479,12 @@ static class AssetExport
             if (obj is CUE4Parse.UE4.Assets.Exports.Engine.USkinnedAsset sk) sb.Append(" lodModels=").Append(sk.LODModels?.Length.ToString() ?? "null").Append(" lodInfo=").Append(sk.LODInfo?.Length.ToString() ?? "null").Append(" nanite=").Append(sk.NaniteResources is null ? "none" : "yes");
             sb.Append(" readNanite=").Append(provider.ReadNaniteData);
             sb.Append(" exports=");
-            foreach (var o in provider.LoadPackage(stem).GetExports()) sb.Append(o.Name).Append(':').Append(o.GetType().Name).Append(o is UStaticMesh m ? (m.RenderData is null ? "(noRD)" : "(rd)") : "").Append(',');
+            foreach (var o in LooseFolder.LoadPackage(provider, stem).GetExports()) sb.Append(o.Name).Append(':').Append(o.GetType().Name).Append(o is UStaticMesh m ? (m.RenderData is null ? "(noRD)" : "(rd)") : "").Append(',');
             var prevFatal = CUE4Parse.Globals.FatalObjectSerializationErrors;
             CUE4Parse.Globals.FatalObjectSerializationErrors = true;
             try
             {
-                foreach (var lazy in provider.LoadPackage(stem).ExportsLazy)
+                foreach (var lazy in LooseFolder.LoadPackage(provider, stem).ExportsLazy)
                 {
                     try { _ = lazy.Value; }
                     catch (Exception e)

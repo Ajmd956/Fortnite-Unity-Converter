@@ -1,6 +1,7 @@
 using CUE4Parse.FileProvider;
 using CUE4Parse.FileProvider.Objects;
 using CUE4Parse.UE4.Assets;
+using CUE4Parse.UE4.Assets.Exports;
 
 // A folder of loose, uncooked Unreal files (for example a UEFN export) made readable next to the game archives.
 // Every package is registered once under each project name the files refer to (/MyTestMap/..., /DogPack_ZeroPointMP/...),
@@ -187,7 +188,7 @@ static class LooseFolder
 
     // The same lookup the material service uses, then the plain path. TryLoadPackage on the path the Files tab shows
     // misses a loose file whose key was rewritten to FortniteGame/Plugins/GameFeatures/... .
-    public static bool OpenPackage(DefaultFileProvider provider, string path, out IPackage package)
+    public static bool OpenPackage(IFileProvider provider, string path, out IPackage package)
     {
         package = null!;
         var clean = path.Trim().Replace('\\', '/').TrimStart('/');
@@ -225,6 +226,29 @@ static class LooseFolder
             catch (Exception) { }
         }
         return false;
+    }
+
+    public static IPackage LoadPackage(IFileProvider provider, string path)
+    {
+        if (Folder.Length == 0) return provider.LoadPackage(path);
+        if (!OpenPackage(provider, path, out var package))
+            throw new KeyNotFoundException("There is no game file with the path \"" + path + "\"");
+        return package;
+    }
+
+    public static UObject LoadObject(IFileProvider provider, string path)
+    {
+        if (Folder.Length == 0) return provider.LoadPackageObject(path);
+        var package = LoadPackage(provider, path);
+        var clean = path.Trim().Replace('\\', '/').TrimStart('/');
+        var slash = clean.LastIndexOf('/');
+        var dot = clean.IndexOf('.', slash + 1);
+        var name = dot >= 0 ? clean[(slash + 1)..dot] : clean[(slash + 1)..];
+        var wanted = dot >= 0 ? clean[(dot + 1)..] : name;
+        var export = package.GetExportOrNull(wanted, StringComparison.OrdinalIgnoreCase)
+            ?? package.GetExportOrNull(name, StringComparison.OrdinalIgnoreCase)
+            ?? package.GetExports().FirstOrDefault(e => !e.GetType().Name.EndsWith("ImportData", StringComparison.Ordinal));
+        return export ?? throw new KeyNotFoundException("There is no object in the file \"" + path + "\"");
     }
 
     // Used as an exception filter on a preview or export: writes why it failed and always returns false, so the error carries on as before
