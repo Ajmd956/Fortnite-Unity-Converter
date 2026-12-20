@@ -32,6 +32,22 @@ if (-not $dotnetExe) {
 }
 $env:DOTNET_ROOT = Split-Path -Parent $dotnetExe
 
+function Get-WebFile($uri, $outFile) {
+    $lastError = $null
+    for ($attempt = 1; $attempt -le 5; $attempt++) {
+        try {
+            if (Test-Path -LiteralPath $outFile) { Remove-Item -LiteralPath $outFile -Force }
+            Invoke-WebRequest -Uri $uri -OutFile $outFile -UseBasicParsing -TimeoutSec 180
+            return
+        } catch {
+            $lastError = $_
+            Write-Output ('Download attempt ' + $attempt + ' of 5 failed: ' + $_.Exception.Message)
+            if ($attempt -lt 5) { Start-Sleep -Seconds (5 * $attempt) }
+        }
+    }
+    throw $lastError
+}
+
 $cuePin = 'bd2dc090b490f8ac60441796a756c35ec3f65882'
 $source = Join-Path $here 'CUE4Parse'
 $pinFile = Join-Path $source '.pinned-commit'
@@ -41,7 +57,7 @@ if (-not $havePin) {
     $zip = Join-Path $env:TEMP 'cue4parse_source.zip'
     $extract = Join-Path $env:TEMP 'cue4parse_source'
     if (Test-Path -LiteralPath $extract) { Remove-Item -LiteralPath $extract -Recurse -Force }
-    Invoke-WebRequest -Uri "https://github.com/h4lfheart/CUE4Parse/archive/$cuePin.zip" -OutFile $zip -UseBasicParsing
+    Get-WebFile "https://github.com/h4lfheart/CUE4Parse/archive/$cuePin.zip" $zip
     Expand-Archive -LiteralPath $zip -DestinationPath $extract -Force
     $inner = Get-ChildItem -LiteralPath $extract -Directory | Select-Object -First 1
     if (Test-Path -LiteralPath $source) { Remove-Item -LiteralPath $source -Recurse -Force }
@@ -55,7 +71,7 @@ function Get-GitHubSource($repo, $sha, $dest) {
     $zipPath = Join-Path $env:TEMP ('src_' + $sha + '.zip')
     $tmpDir = Join-Path $env:TEMP ('src_' + $sha)
     if (Test-Path -LiteralPath $tmpDir) { Remove-Item -LiteralPath $tmpDir -Recurse -Force }
-    Invoke-WebRequest -Uri "https://github.com/$repo/archive/$sha.zip" -OutFile $zipPath -UseBasicParsing
+    Get-WebFile "https://github.com/$repo/archive/$sha.zip" $zipPath
     Expand-Archive -LiteralPath $zipPath -DestinationPath $tmpDir -Force
     $innerDir = Get-ChildItem -LiteralPath $tmpDir -Directory | Select-Object -First 1
     if (Test-Path -LiteralPath $dest) { Remove-Item -LiteralPath $dest -Recurse -Force }
