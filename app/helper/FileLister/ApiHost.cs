@@ -195,6 +195,13 @@ static class AssetExport
                         catch (Exception fastPathError) when (fastPathError is not FileNotFoundException) { }
                     }
                     var obj = kind == "model" ? ResolveMesh(provider, stem) : LooseFolder.LoadObject(provider, stem);
+                    // an uncooked UEFN mesh has no render data; its geometry is in the editor mesh description
+                    if (kind == "model" && obj is UStaticMesh uefnStatic && uefnStatic.RenderData?.LODs is null && UefnMeshFile.TryLoad(provider, stem) is { } uefnGeometry)
+                    {
+                        var uefnGlb = Path.Combine(outRoot, name + ".glb");
+                        await File.WriteAllBytesAsync(uefnGlb, UefnMesh.BuildGlb(uefnGeometry));
+                        return uefnGlb;
+                    }
                     try
                     {
                     var results = await RunWithDiag(provider, stem, obj, kind == "model", () => RunWithRetry(
@@ -269,6 +276,11 @@ static class AssetExport
                     var file = Path.Combine(outRoot, name + ".mesh");
                     try
                     {
+                    if (obj is UStaticMesh uefnThumbMesh && uefnThumbMesh.RenderData?.LODs is null && UefnMeshFile.TryLoad(provider, stem) is { } uefnThumbGeometry)
+                    {
+                        UefnMesh.WriteThumb(file, uefnThumbGeometry);
+                        return file;
+                    }
                     switch (obj)
                     {
                         case UStaticMesh staticMesh:
