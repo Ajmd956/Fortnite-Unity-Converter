@@ -480,7 +480,7 @@ public sealed class MaterialService
     }
 
     /// <summary>Bumped when what a cached texture file holds changes.</summary>
-    const int TextureCacheVersion = 3;      // 3: texture arrays hold every slice, stacked
+    const int TextureCacheVersion = 4;      // 4: uncooked textures use the full editor image, not the 256 px thumbnail
 
     /// <summary>
     /// Textures made here, not in the game (a LEGO figure's colour grids, an effect's exposed curve):
@@ -525,6 +525,27 @@ public sealed class MaterialService
     {
         if (path.StartsWith(GeneratedRoot, StringComparison.OrdinalIgnoreCase)) return GeneratedTexture(path);
         var sw = System.Diagnostics.Stopwatch.StartNew();
+        if (LooseFolder.Folder.Length > 0 && !raw)
+        {
+            try
+            {
+                var fastKey = ResolveKey(path, ".uasset");
+                if (fastKey != null)
+                {
+                    var fastMeta = System.IO.Path.Combine(Dir("textures"), Safe(fastKey)) + ".meta.json";
+                    if (File.Exists(fastMeta))
+                    {
+                        var rec = JsonConvert.DeserializeObject<CachedTexture>(await File.ReadAllTextAsync(fastMeta));
+                        if (rec?.Version == TextureCacheVersion && rec.Texture != null && File.Exists(rec.Texture.File))
+                        {
+                            Timing.Log($"texture {Bridge.ShortName(path)} (cached, package not opened)", sw);
+                            return rec.Texture;
+                        }
+                    }
+                }
+            }
+            catch { /* fall through to the normal path */ }
+        }
         UTexture tex;
         if (LooseFolder.Folder.Length > 0)
         {
@@ -666,6 +687,22 @@ public sealed class MaterialService
                 var image = ImageBytes(raw) ?? RawPixels(tex, raw);
                 if (image is not null) return image;
             }
+        }
+        catch { }
+        try
+        {
+            CTexture largest = null;
+            foreach (var raw in EditorPayload.Payloads(game.Provider, path))
+            {
+                var image = ImageBytes(raw) ?? RawPixels(tex, raw);
+                if (image is not null && (largest is null || (long)image.Width * image.Height > (long)largest.Width * largest.Height)) largest = image;
+            }
+            if (largest is not null) return largest;
+        }
+        catch { }
+        try
+        {
+            LooseFolder.Out("[uefn-texture] " + path + ": no editor image found, using the 256 px package thumbnail");
         }
         catch { }
         try

@@ -76,6 +76,40 @@ static class EditorPayload
         return null;
     }
 
+    // Every buffer in the package trailer, unpacked. A texture's source image is one of them.
+    public static IEnumerable<byte[]> Payloads(IFileProvider provider, string path)
+    {
+        var list = new List<byte[]>();
+        byte[]? file;
+        try { file = ReadPackage(provider, path); }
+        catch { return list; }
+        if (file is null) return list;
+        var offsets = new List<int>();
+        if (provider is DefaultFileProvider files && LooseFolder.OpenPackage(files, path, out var package) && package is Package pkg && pkg.Trailer is { } trailer && trailer.Header.PayloadLookupTable is not null)
+        {
+            foreach (var entry in trailer.Header.PayloadLookupTable)
+            {
+                var offset = (int)trailer.FindPayloadOffsetInFile(entry.Identifier);
+                if (offset >= 0 && !offsets.Contains(offset)) offsets.Add(offset);
+            }
+        }
+        for (var i = 0; i + 4 <= file.Length; i++)
+            if (file[i] == 0xB7 && file[i + 1] == 0x75 && file[i + 2] == 0x63 && file[i + 3] == 0x62 && !offsets.Contains(i))
+                offsets.Add(i);
+        foreach (var offset in offsets)
+        {
+            try
+            {
+                var archive = new FByteArchive("editor-payload", file);
+                archive.Position = offset;
+                var raw = Unpack(new FCompressedBuffer(archive));
+                if (raw.Length > 0) list.Add(raw);
+            }
+            catch { }
+        }
+        return list;
+    }
+
     public static byte[]? ReadPackage(IFileProvider provider, string path)
     {
         if (!LooseFolder.TryGetFile(provider, path, out var file)) return null;
