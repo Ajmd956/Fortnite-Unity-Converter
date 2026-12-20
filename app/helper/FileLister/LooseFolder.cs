@@ -31,6 +31,19 @@ static class LooseFolder
                 files[aliased.Path] = aliased;
             }
         }
+        // With a Fortnite install mounted, the provider rewrites a path whose first folder is not Game, Engine or the project name
+        // into FortniteGame/Plugins/GameFeatures/<folder>/Content/..., so a lookup never reaches the plain keys above. Each file is
+        // therefore also registered under the exact key the provider's own FixPath gives for it.
+        var rewritten = new Dictionary<string, GameFile>(StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in files)
+        {
+            string fixedKey;
+            try { fixedKey = provider.FixPath(entry.Key); }
+            catch (Exception) { continue; }
+            if (fixedKey.Length == 0 || files.ContainsKey(fixedKey)) continue;
+            rewritten[fixedKey] = entry.Value;
+        }
+        foreach (var entry in rewritten) files[entry.Key] = entry.Value;
         if (files.Count > 0) provider.Files.AddFiles(files);
         return count;
     }
