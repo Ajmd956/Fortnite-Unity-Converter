@@ -127,10 +127,10 @@ static class AssetExport
                             await File.WriteAllBytesAsync(waveFile, wave);
                             return waveFile;
                         }
-                        var typeName = obj.GetType().Name;
+                        var typeName = obj.ExportType;
                         if (typeName.Contains("Cue", StringComparison.Ordinal) || typeName.Contains("Attenuation", StringComparison.Ordinal))
                             throw new InvalidDataException("this is a " + typeName + ", not a sound wave. It has no audio of its own; open the wave it plays");
-                        throw new InvalidDataException("this asset has no sound data of its own");
+                        throw new InvalidDataException("this asset has no sound data of its own " + FortnitePorting.MaterialPorter.EditorPayload.Describe(provider, stem));
                     }
                     var ext = string.IsNullOrWhiteSpace(format) ? "bin" : format.ToLowerInvariant();
                     if (ext is "rada" or "binka" or "adpcm")

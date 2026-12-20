@@ -78,24 +78,50 @@ static class EditorPayload
 
     public static byte[]? ReadPackage(IFileProvider provider, string path)
     {
-        var clean = path.Trim().Replace('\\', '/').TrimStart('/');
-        var slash = clean.LastIndexOf('/');
-        var dot = clean.IndexOf('.', slash + 1);
-        var stem = dot >= 0 ? clean[..dot] : clean;
-        var leaf = stem[(stem.LastIndexOf('/') + 1)..] + ".uasset";
-        foreach (var kv in provider.Files)
+        if (!LooseFolder.TryGetFile(provider, path, out var file)) return null;
+        try
         {
-            var key = kv.Key;
-            if (!key.EndsWith("/" + leaf, StringComparison.OrdinalIgnoreCase) && !key.Equals(leaf, StringComparison.OrdinalIgnoreCase) && !key.Equals(stem + ".uasset", StringComparison.OrdinalIgnoreCase))
-                continue;
-            try
-            {
-                var bytes = kv.Value.Read();
-                if (bytes is { Length: > 0 }) return bytes;
-            }
-            catch { }
+            var bytes = file.Read();
+            return bytes is { Length: > 0 } ? bytes : null;
         }
-        return null;
+        catch { return null; }
+    }
+
+    public static string Describe(IFileProvider provider, string path)
+    {
+        byte[]? file;
+        try { file = ReadPackage(provider, path); }
+        catch (Exception e) { return "[sound] reading the package failed: " + e.GetType().Name + ": " + e.Message; }
+        if (file is null) return "[sound] the package bytes could not be read";
+        var offsets = new List<int>();
+        var trailerNote = "no package trailer";
+        if (provider is DefaultFileProvider files && LooseFolder.OpenPackage(files, path, out var package) && package is Package pkg && pkg.Trailer is { } trailer && trailer.Header.PayloadLookupTable is not null)
+        {
+            trailerNote = trailer.Header.PayloadLookupTable.Length + " trailer payloads";
+            foreach (var entry in trailer.Header.PayloadLookupTable)
+                offsets.Add((int)trailer.FindPayloadOffsetInFile(entry.Identifier));
+        }
+        for (var i = 0; i + 4 <= file.Length && offsets.Count < 8; i++)
+            if (file[i] == 0xB7 && file[i + 1] == 0x75 && file[i + 2] == 0x63 && file[i + 3] == 0x62)
+                offsets.Add(i);
+        var parts = offsets.Distinct().Take(8).Select(offset => DescribeAt(file, offset));
+        return "[sound] " + file.Length + " bytes, " + trailerNote + ": " + string.Join("; ", parts);
+    }
+
+    static string DescribeAt(byte[] file, int offset)
+    {
+        if (offset < 0 || offset >= file.Length) return "offset " + offset + " is outside the file";
+        try
+        {
+            var archive = new FByteArchive("editor-payload", file);
+            archive.Position = offset;
+            var buffer = new FCompressedBuffer(archive);
+            var header = buffer.Header;
+            var summary = "@" + offset + " " + header.Method + " blocks=" + header.BlockCount + " packed=" + header.TotalCompressedSize + " raw=" + header.TotalRawSize;
+            var raw = Unpack(buffer);
+            return summary + " first=" + Convert.ToHexString(raw.AsSpan(0, Math.Min(16, raw.Length)));
+        }
+        catch (Exception e) { return "@" + offset + " " + e.GetType().Name + ": " + e.Message; }
     }
 
     static byte[]? UnpackAt(byte[] file, int offset)

@@ -603,6 +603,8 @@ public sealed class MaterialService
                     throw;
                 }
             }
+            if (decoded is null && LooseFolder.Folder.Length > 0)
+                decoded = UncookedTexture(tex, path);
             var ct = decoded ?? throw new InvalidDataException("Could not decode " + path);
             var tDecode = sw.Elapsed.TotalMilliseconds;
             var (data, ext) = EncodeTexture(ct);

@@ -188,11 +188,11 @@ static class LooseFolder
 
     // The same lookup the material service uses, then the plain path. TryLoadPackage on the path the Files tab shows
     // misses a loose file whose key was rewritten to FortniteGame/Plugins/GameFeatures/... .
-    public static bool OpenPackage(IFileProvider provider, string path, out IPackage package)
+    static List<string> Candidates(string path)
     {
-        package = null!;
+        var found = new List<string>();
         var clean = path.Trim().Replace('\\', '/').TrimStart('/');
-        if (clean.Length == 0) return false;
+        if (clean.Length == 0) return found;
         var slash = clean.LastIndexOf('/');
         var dot = clean.IndexOf('.', slash + 1);
         var stem = dot >= 0 ? clean[..dot] : clean;
@@ -213,13 +213,38 @@ static class LooseFolder
         tries.Add(clean);
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var t in tries)
+            if (seen.Add(t)) found.Add(t);
+        return found;
+    }
+
+    public static bool OpenPackage(IFileProvider provider, string path, out IPackage package)
+    {
+        package = null!;
+        foreach (var t in Candidates(path))
         {
-            if (!seen.Add(t)) continue;
             try
             {
                 if (provider.TryLoadPackage(t, out var found) && found is not null)
                 {
                     package = found;
+                    return true;
+                }
+            }
+            catch (Exception) { }
+        }
+        return false;
+    }
+
+    public static bool TryGetFile(IFileProvider provider, string path, out GameFile file)
+    {
+        file = null!;
+        foreach (var t in Candidates(path))
+        {
+            try
+            {
+                if (provider.TryGetGameFile(t, out var found) && found is not null)
+                {
+                    file = found;
                     return true;
                 }
             }
@@ -260,7 +285,7 @@ static class LooseFolder
             var clean = path.Trim().Replace('\\', '/').TrimStart('/');
             var stem = clean.Contains('.') && clean.LastIndexOf('.') > clean.LastIndexOf('/') ? clean[..clean.LastIndexOf('.')] : clean;
             string lookup;
-            try { lookup = "looked up as '" + provider.FixPath(stem) + "', " + (provider.TryGetGameFile(stem, out _) ? "file found" : "FILE NOT FOUND"); }
+            try { lookup = "looked up as '" + provider.FixPath(stem) + "', " + (TryGetFile(provider, stem, out _) ? "file found" : "FILE NOT FOUND"); }
             catch (Exception inner) { lookup = "lookup failed: " + Describe(inner); }
             var frame = (e.StackTrace ?? string.Empty).Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.Length > 0) ?? string.Empty;
             Out("[uefn-error] " + kind + " '" + clean + "': " + Describe(e) + " | " + lookup + (frame.Length > 0 ? " | " + frame : string.Empty));
