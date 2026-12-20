@@ -120,7 +120,7 @@ static class AssetExport
                         obj.Decode(false, out format, out data);
                     if (data is null || data.Length == 0)
                     {
-                        var wave = EditorPayload.TryWav(provider, stem);
+                        var wave = FortnitePorting.MaterialPorter.EditorPayload.TryWav(provider, stem);
                         if (wave is { Length: > 0 })
                         {
                             var waveFile = Path.Combine(outRoot, name + ".wav");
