@@ -107,6 +107,10 @@ button{font-family:inherit;outline:none;border:none;color:inherit;background:non
   <div id="pick"><div class="pk"><input id="pkq" placeholder="Search animations" spellcheck="false" autocomplete="off"><div id="pkl"></div><div id="pkn"></div><div class="pkb"><button class="btn" id="pkx">Cancel</button></div></div></div>
 </div>
 <script>
+const SRC_UEFN = new URLSearchParams(location.search).get('src') === 'uefn'
+const SRC_FILES = SRC_UEFN ? 'your UEFN files' : 'the game files'
+const SRC_FILES_CAP = SRC_UEFN ? 'Your UEFN files' : 'The game files'
+
 const $ = id => document.getElementById(id)
 const utf8 = b => new TextDecoder().decode(b)
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
@@ -589,7 +593,7 @@ function renderShaderPanel() {
     d.appendChild(head)
     const line = document.createElement('span')
     line.textContent = x.ok
-      ? (x.approximate ? 'Approximate shader: the game files have no Unreal graph for this material, so the converter built its fallback.' : 'Drawn with its converted Unreal shader.')
+      ? (x.approximate ? 'Approximate shader: ' + SRC_FILES + ' have no Unreal graph for this material, so the converter built its fallback.' : 'Drawn with its converted Unreal shader.')
       : 'Shown with plain textures because ' + x.reason
     d.appendChild(line)
     if (x.detail) { const pre = document.createElement('pre'); pre.textContent = x.detail; d.appendChild(pre) }
@@ -650,7 +654,7 @@ function summarizeShaders() {
   const approx = shaderReport.filter(x => x.ok && x.approximate).length
   renderShaderPanel()
   if (bad) matsStatus(bad + ' of ' + total + (total === 1 ? ' material shows' : ' materials show') + ' plain textures. Click for why', true, { click: true, warn: true, keep: true })
-  else if (approx) matsStatus(approx + ' of ' + total + ' materials are approximate (no Unreal graph in the game files). Click for details', true, { click: true, warn: true, keep: true })
+  else if (approx) matsStatus(approx + ' of ' + total + ' materials are approximate (no Unreal graph in ' + SRC_FILES + '). Click for details', true, { click: true, warn: true, keep: true })
   else matsStatus(total + ' Unreal ' + (total === 1 ? 'material' : 'materials') + ' applied', true, { click: true })
 }
 

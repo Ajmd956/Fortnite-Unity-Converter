@@ -2643,7 +2643,7 @@ function openPreviewWindow(p, force) {
   w.on('closed', () => { previewWins.delete(w); previewJobs.delete(id) })
   w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   w.webContents.on('will-navigate', e => e.preventDefault())
-  w.loadFile(path.join(__dirname, 'src', 'preview.html'))
+  w.loadFile(path.join(__dirname, 'src', 'preview.html'), { query: { src: fileSource } })
 }
 
 const multi = { texture: null, sound: null, json: null, model: null, material: null, soundcue: null }
@@ -2728,7 +2728,7 @@ function openMulti(kind, p, opts) {
   w.on('closed', () => { previewWins.delete(w); if (multi[kind] === m) multi[kind] = null })
   w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   w.webContents.on('will-navigate', e => e.preventDefault())
-  w.loadFile(path.join(__dirname, 'src', spec.page))
+  w.loadFile(path.join(__dirname, 'src', spec.page), { query: { src: fileSource } })
 }
 
 function multiFor(e) {

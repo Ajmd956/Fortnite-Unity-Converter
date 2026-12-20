@@ -143,6 +143,10 @@ input{font-family:inherit;outline:none;border:none;color:inherit;background:none
 <script src="material-graph.js"></script>
 <script src="soundcue-graph.js"></script>
 <script>
+const SRC_UEFN = new URLSearchParams(location.search).get('src') === 'uefn'
+const SRC_FILES = SRC_UEFN ? 'your UEFN files' : 'the game files'
+const SRC_FILES_CAP = SRC_UEFN ? 'Your UEFN files' : 'The game files'
+
 const $ = id => document.getElementById(id)
 const MG = window.MaterialGraph
 const XI = '<svg width="10" height="10" viewBox="0 0 12 12"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>'
@@ -686,7 +690,7 @@ async function select(t) {
   showProps(null)
   $('crumb').style.display = 'none'
   if (t.error) { showMsg('<h3>' + esc(t.error.title) + '</h3><p>' + esc(t.error.text) + '</p>'); return }
-  showMsg('<div class="ring"></div><div style="color:var(--muted);font-size:13px">Loading the sound cue from the game files...</div>')
+  showMsg('<div class="ring"></div><div style="color:var(--muted);font-size:13px">Loading the sound cue from ' + SRC_FILES + '...</div>')
   if (!t.loading) load(t)
 }
 async function load(t) {
@@ -696,7 +700,7 @@ async function load(t) {
     if (!job.ok) {
       t.error = { title: 'Could not load the sound cue', text: job.error || 'unknown error' }
     } else if (job.kind !== 'soundcue') {
-      t.error = { title: 'No node graph for this asset', text: String(job.note || 'The game files have no node graph for this asset.').replace(/^This asset could not be shown as a soundcue \((.*)\)\.?$/, '$1') }
+      t.error = { title: 'No node graph for this asset', text: String(job.note || SRC_FILES_CAP + ' have no node graph for this asset.').replace(/^This asset could not be shown as a soundcue \((.*)\)\.?$/, '$1') }
     } else {
       const bytes = await pv.read(job.file)
       if (!bytes) throw new Error('could not read ' + job.file)
@@ -706,7 +710,7 @@ async function load(t) {
       try { await document.fonts.load('500 11px "SF Pro Text"') } catch (e) {}
       const graph = SoundCueGraph.build(list, { name: t.name })
       if (!graph.order.length) {
-        t.error = { title: 'This sound cue has no nodes', text: 'The game files do not hold a node graph for ' + t.name + '.' }
+        t.error = { title: 'This sound cue has no nodes', text: SRC_FILES_CAP + ' do not hold a node graph for ' + t.name + '.' }
       } else {
         SoundCueGraph.layout(graph, measure, measurePort)
         t.graph = graph

@@ -73,6 +73,10 @@ button{font-family:inherit;outline:none;border:none;color:inherit;background:non
   <div id="stage"><canvas id="cv"></canvas><div id="msg" style="display:none"></div></div>
 </div>
 <script>
+const SRC_UEFN = new URLSearchParams(location.search).get('src') === 'uefn'
+const SRC_FILES = SRC_UEFN ? 'your UEFN files' : 'the game files'
+const SRC_FILES_CAP = SRC_UEFN ? 'Your UEFN files' : 'The game files'
+
 const $ = id => document.getElementById(id)
 const CHECK = '<svg viewBox="0 0 16 16" fill="none"><path d="M3.5 8.5l3 3 6-7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>'
 const UP = '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M7.41,15.41L12,10.83L16.59,15.41L18,14L12,8L6,14L7.41,15.41Z"/></svg>'
@@ -218,7 +222,7 @@ async function select(t) {
   syncControls()
   if (t.mips) { showCanvas(); draw(); return }
   if (t.error) { showMsg('<h3>' + esc(t.error.title) + '</h3><p>' + esc(t.error.text) + '</p>'); return }
-  showMsg('<div class="ring"></div><div style="color:var(--muted);font-size:13px">Loading the texture from the game files...</div>')
+  showMsg('<div class="ring"></div><div style="color:var(--muted);font-size:13px">Loading the texture from ' + SRC_FILES + '...</div>')
   if (!t.loading) load(t)
 }
 

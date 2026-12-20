@@ -82,6 +82,10 @@ button{font-family:inherit;outline:none;border:none;color:inherit;background:non
   <div id="msg"></div>
 </div>
 <script>
+const SRC_UEFN = new URLSearchParams(location.search).get('src') === 'uefn'
+const SRC_FILES = SRC_UEFN ? 'your UEFN files' : 'the game files'
+const SRC_FILES_CAP = SRC_UEFN ? 'Your UEFN files' : 'The game files'
+
 const $ = id => document.getElementById(id)
 const XI = '<svg width="10" height="10" viewBox="0 0 12 12"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>'
 const LH = 16
@@ -352,7 +356,7 @@ async function select(t) {
   $('rows').innerHTML = ''
   $('gutRows').innerHTML = ''
   if (t.error) { showMsg('<h3>' + esc(t.error.title) + '</h3><p>' + esc(t.error.text) + '</p>'); return }
-  showMsg('<div class="ring"></div><div style="color:var(--muted);font-size:13px">Loading the properties from the game files...</div>')
+  showMsg('<div class="ring"></div><div style="color:var(--muted);font-size:13px">Loading the properties from ' + SRC_FILES + '...</div>')
   if (!t.loading) load(t)
 }
 async function load(t) {

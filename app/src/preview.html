@@ -73,12 +73,17 @@ audio{width:min(900px,92%);}
   <button class="btn" id="bShow">Show in Folder</button>
 </div>
 <div id="stage">
-  <div id="loading"><div class="ring"></div><div style="color:var(--muted);font-size:13px">Loading the asset from the game files...</div></div>
+  <div id="loading"><div class="ring"></div><div style="color:var(--muted);font-size:13px"><span id="loadingFrom">Loading the asset from the game files...</span></div></div>
   <div id="fail"><h3 id="failT">Could not preview this</h3><p id="failP"></p></div>
 </div>
 <div id="bar"></div>
 
 <script>
+const SRC_UEFN = new URLSearchParams(location.search).get('src') === 'uefn'
+const SRC_FILES = SRC_UEFN ? 'your UEFN files' : 'the game files'
+const SRC_FILES_CAP = SRC_UEFN ? 'Your UEFN files' : 'The game files'
+{ const el = document.getElementById('loadingFrom'); if (el) el.textContent = 'Loading the asset from ' + SRC_FILES + '...' }
+
 const $ = id => document.getElementById(id)
 const utf8 = b => new TextDecoder().decode(b)
 const fmtBytes = n => n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : (n / 1048576).toFixed(1) + ' MB'
