@@ -5730,10 +5730,10 @@ async function ufScan(folder) {
   const tableNote = (res.scan.textReadFiles || 0) > (res.scan.nameTableFiles || 0) ? ' — most files had no name table, so some may be filed under the wrong type' : ''
   setStatus(res.scan.total + ' packages found' + (res.scan.redirectors ? ', ' + res.scan.redirectors + ' empty redirectors skipped' : '') + headerNote + tableNote)
   const mi = res.missing
-  if (mi && (mi.unique.project || mi.unique.game || mi.unique.engine)) {
+  if (mi && (mi.unique.project || mi.unique.game)) {
     showNotice({
       title: 'Some files your folder refers to are missing',
-      body: 'Your files refer to ' + mi.unique.project + ' project file' + (mi.unique.project === 1 ? '' : 's') + ' that are not in the folder, ' + mi.unique.game + ' Fortnite game file' + (mi.unique.game === 1 ? '' : 's') + ' (they come from your Fortnite install) and ' + mi.unique.engine + ' Unreal Engine file' + (mi.unique.engine === 1 ? '' : 's') + '. The full list is saved here:\n' + mi.file,
+      body: 'Your files refer to ' + mi.unique.project + ' project file' + (mi.unique.project === 1 ? '' : 's') + ' that are not in the folder, ' + mi.unique.game + ' Fortnite game file' + (mi.unique.game === 1 ? '' : 's') + ' (they come from your Fortnite install). ' + ((mi.unique.engine || 0) + (mi.unique.skipped || 0)) + ' more are Unreal Engine files or things with nothing to export, and are ignored. The full list is saved here:\n' + mi.file,
       noRetry: true,
       info: true
     })

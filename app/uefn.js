@@ -41,6 +41,9 @@ const CLASS_TOKENS = [
 const FORTNITE_PLUGIN_ROOTS = /^\/(NiagaraValkyrie|FortniteBaseMaterials|InterchangeAssets|EpicBaseTextures|SidewaysGameplay|Figment_S\d+)(\/|$)/i
 // Files the editor writes for itself, which a copy of the folder does not need
 const EDITOR_GENERATED = /\/__External(Actors|Objects)__\//i
+// References that never become an exported file: effect types, HLOD layers, string tables, physical materials, light and toy components, glTF defaults.
+// A converter has nothing to load from them, so they are listed apart and never counted as missing.
+const NO_OUTPUT = /\/(EffectTypes|FXTypes|HLODSetup|Localization|FortressPhysicalMaterials|LightSource)\/|\/(NET_|FXType_|UEFN_DefaultEffectType|StringTable_|DefaultHLODLayer|ToyOptionsComponent|BR_Pointlight_Component)|^\/InterchangeAssets\//i
 const ENGINE_ROOTS = /^\/(Engine|Niagara|Script|Paper2D|Water|Landscape|Interchange|NiagaraAnimNotifies|NiagaraFluids|Chaos|FortniteGame)(\/|$)/i
 const NAME_TOKEN = /[A-Za-z0-9_.\/+\-]{3,}/g
 const ASSET_PATH = /^\/[A-Za-z0-9_]+(\/[A-Za-z0-9_.\-]+)+$/
@@ -215,7 +218,7 @@ async function scan(folder, onProgress) {
       const name = path.basename(f.rel).replace(PACKAGE_EXT, '')
       if (tokens.has('ObjectRedirector') && f.size < 4096) { redirectors++; continue }
       const c = classify(name, f.rel, tokens)
-      const missing = { project: [], game: [], engine: [] }
+      const missing = { project: [], game: [], engine: [], skipped: [] }
       const self = slash(f.rel).replace(PACKAGE_EXT, '').toLowerCase()
       for (const t of tokens) {
         if (t[0] !== '/' || !ASSET_PATH.test(t) || t.startsWith('/Script/') || EDITOR_GENERATED.test(t)) continue
@@ -228,7 +231,8 @@ async function scan(folder, onProgress) {
           const rel = lower.slice(at + folderSeg.length)
           if (rel === self || byRel.has(rel) || dirs.has(rel)) continue
           missing.project.push(pkg)
-        } else if (/^\/Game\//i.test(pkg)) missing.game.push(pkg)
+        } else if (NO_OUTPUT.test(pkg) && (/^\/Game\//i.test(pkg) || FORTNITE_PLUGIN_ROOTS.test(pkg))) missing.skipped.push(pkg)
+        else if (/^\/Game\//i.test(pkg)) missing.game.push(pkg)
         else if (ENGINE_ROOTS.test(pkg)) missing.engine.push(pkg)
         else if (FORTNITE_PLUGIN_ROOTS.test(pkg)) missing.game.push(pkg)
         else {
@@ -243,8 +247,8 @@ async function scan(folder, onProgress) {
       }
       items.push({
         name, rel: slash(f.rel), size: f.size, cat: c.cat, cls: c.cls, how: c.how, failed,
-        missing: { project: missing.project.length, game: missing.game.length, engine: missing.engine.length },
-        gaps: { project: missing.project.slice(0, 40), game: missing.game.slice(0, 40), engine: missing.engine.slice(0, 40) }
+        missing: { project: missing.project.length, game: missing.game.length, engine: missing.engine.length, skipped: missing.skipped.length },
+        gaps: { project: missing.project.slice(0, 40), game: missing.game.slice(0, 40), engine: missing.engine.slice(0, 40), skipped: missing.skipped.slice(0, 40) }
       })
     }
   }
@@ -273,7 +277,8 @@ function missingReport(result) {
   const kinds = [
     ['project', 'Not in your folder (project files)'],
     ['game', 'Fortnite game files (need your Fortnite install)'],
-    ['engine', 'Unreal Engine files (ship with Unreal)']
+    ['engine', 'Unreal Engine files (ship with Unreal, nothing to add)'],
+    ['skipped', 'Skipped: effect types, HLOD layers, string tables and similar (nothing to export, no action needed)']
   ]
   const unique = {}
   const lines = ['UEFN MISSING REFERENCES', '=======================', 'folder: ' + result.folder, result.total + ' packages scanned']
