@@ -273,6 +273,7 @@ static class AssetExport
                     throw new ArgumentException("unknown export kind " + kind);
             }
         }
+        catch (Exception e) when (LooseFolder.LogFailure(provider, kind, path, e)) { throw; }
         finally
         {
             Gate.Release();

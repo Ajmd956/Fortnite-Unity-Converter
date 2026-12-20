@@ -137,6 +137,7 @@ try
     provider.ReadNaniteData = loadNanite; // Fortnite Porting turns this on by default; Nanite meshes fail to read without it
     var looseMounted = LooseFolder.Mount(provider);
     if (looseMounted > 0) Say("log: " + looseMounted + " loose files mounted from " + LooseFolder.Folder);
+    if (looseMounted > 0) LooseFolder.Check(provider);
 
     if (!custom)
     {
@@ -331,6 +332,7 @@ static async Task<int> ServeWithoutFiles(string reason, string cache, int port, 
     }
     var looseCount = LooseFolder.Mount(provider);
     if (looseCount > 0) Say("log: " + looseCount + " loose files mounted from " + LooseFolder.Folder);
+    if (looseCount > 0) LooseFolder.Check(provider);
     Bridge? bridge = null;
     if (!noApi)
     {
