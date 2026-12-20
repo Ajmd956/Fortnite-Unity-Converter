@@ -25,3 +25,4 @@
 - The particle report measures motion and rotation as fitted averages, so it can show a particle as matching when single particles still move differently
 - Fix Assets reads back what Unity measured on the built particle prefab (particles alive, spread and size at five moments) and compares it with Unreal, so a difference is found in the real prefab and not only in the converter's plan
 - UEFN files that other projects refer to under a different name (for example /DogPack_RiftMP/DogPack_RiftMP/... or /MyTestMap/UEFN_Stuff2/...) now open when you convert, not only in the missing-files count
+- The UEFN missing-files list is shorter and clearer: Fortnite's own plugin content is listed under Fortnite game files, editor-generated external actor files are left out, and the same file written under different project names is listed once with its other names

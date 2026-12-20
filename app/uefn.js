@@ -37,6 +37,10 @@ const CLASS_TOKENS = [
   ['CurveLinearColor', 'other'], ['CurveFloat', 'other'], ['Blueprint', 'other']
 ]
 
+// Content that ships with Fortnite itself (Niagara effect types, base materials and so on), not part of a UEFN project
+const FORTNITE_PLUGIN_ROOTS = /^\/(NiagaraValkyrie|FortniteBaseMaterials|InterchangeAssets|EpicBaseTextures|SidewaysGameplay|Figment_S\d+)(\/|$)/i
+// Files the editor writes for itself, which a copy of the folder does not need
+const EDITOR_GENERATED = /\/__External(Actors|Objects)__\//i
 const ENGINE_ROOTS = /^\/(Engine|Niagara|Script|Paper2D|Water|Landscape|Interchange|NiagaraAnimNotifies|NiagaraFluids|Chaos|FortniteGame)(\/|$)/i
 const NAME_TOKEN = /[A-Za-z0-9_.\/+\-]{3,}/g
 const ASSET_PATH = /^\/[A-Za-z0-9_]+(\/[A-Za-z0-9_.\-]+)+$/
@@ -196,7 +200,7 @@ async function scan(folder, onProgress) {
       const missing = { project: [], game: [], engine: [] }
       const self = slash(f.rel).replace(PACKAGE_EXT, '').toLowerCase()
       for (const t of tokens) {
-        if (t[0] !== '/' || !ASSET_PATH.test(t) || t.startsWith('/Script/')) continue
+        if (t[0] !== '/' || !ASSET_PATH.test(t) || t.startsWith('/Script/') || EDITOR_GENERATED.test(t)) continue
         const pkg = t.replace(/\.[^\/.]+$/, '')
         const lower = pkg.toLowerCase()
         const at = lower.indexOf(folderSeg)
@@ -208,6 +212,7 @@ async function scan(folder, onProgress) {
           missing.project.push(pkg)
         } else if (/^\/Game\//i.test(pkg)) missing.game.push(pkg)
         else if (ENGINE_ROOTS.test(pkg)) missing.engine.push(pkg)
+        else if (FORTNITE_PLUGIN_ROOTS.test(pkg)) missing.game.push(pkg)
         else {
           const parts = pkg.split('/').filter(Boolean)
           const k = findUnderOtherRoot(parts, byRel, dirs)
@@ -235,6 +240,16 @@ async function scan(folder, onProgress) {
   return { folder: root, folderName, roots: rootList, otherRoots: otherList, counts, redirectors, total: items.length, nameTableFiles, textReadFiles, underOtherRoot, items }
 }
 
+// A project file's path without the project name in front, so /A/UEFN_Stuff/Props/X and /B/B/Props/X compare equal
+function sameFileKey(pkg, folderName) {
+  const parts = pkg.split('/').filter(Boolean)
+  const first = (parts[0] || '').toLowerCase()
+  let k = 1
+  const second = (parts[1] || '').toLowerCase()
+  if (second && (second === first || second === folderName.toLowerCase() || /^uefn_stuff\d*$/.test(second))) k = 2
+  return parts.slice(k).join('/').toLowerCase()
+}
+
 // What the scanned files refer to but the folder does not hold, as one list: each missing package once, with the files that need it.
 function missingReport(result) {
   const kinds = [
@@ -249,16 +264,22 @@ function missingReport(result) {
   lines.push('')
   const totals = {}
   for (const [key, title] of kinds) {
+    // The same project file written under different project names is one missing file
     const by = new Map()
     for (const it of result.items) for (const pkg of it.gaps[key]) {
-      if (!by.has(pkg)) by.set(pkg, [])
-      by.get(pkg).push(it.name)
+      const k = key === 'project' ? sameFileKey(pkg, result.folderName) : pkg
+      if (!by.has(k)) by.set(k, { pkgs: new Set(), users: [] })
+      const e = by.get(k)
+      e.pkgs.add(pkg)
+      if (!e.users.includes(it.name)) e.users.push(it.name)
     }
     unique[key] = by.size
     totals[key] = result.items.filter(it => it.missing[key] > 0).length
     lines.push(title + ': ' + by.size + ' missing, needed by ' + totals[key] + ' of your files')
-    for (const [pkg, users] of Array.from(by.entries()).sort((a, b) => a[0].localeCompare(b[0]))) {
-      lines.push('  ' + pkg + '   (needed by ' + users.slice(0, 3).join(', ') + (users.length > 3 ? ' and ' + (users.length - 3) + ' more' : '') + ')')
+    for (const e of Array.from(by.values()).sort((a, b) => Array.from(a.pkgs).sort()[0].localeCompare(Array.from(b.pkgs).sort()[0]))) {
+      const names = Array.from(e.pkgs).sort()
+      lines.push('  ' + names[0] + '   (needed by ' + e.users.slice(0, 3).join(', ') + (e.users.length > 3 ? ' and ' + (e.users.length - 3) + ' more' : '') + ')')
+      if (names.length > 1) lines.push('    also written as: ' + names.slice(1).join(', '))
     }
     lines.push('')
   }
