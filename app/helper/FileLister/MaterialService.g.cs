@@ -175,9 +175,13 @@ public sealed class MaterialService
     /// The expression graph of a material or material function (it lives in the
     /// editor-only package, &lt;path&gt;.o.uasset), dumped as ue_graph reads it.
     /// </summary>
+    // An uncooked UEFN package holds its material expressions in the one .uasset; there is no separate .o.uasset
+    string EditorGraphKey(string path) =>
+        ResolveKey(path, ".o.uasset") ?? (LooseFolder.Folder.Length > 0 ? ResolveKey(path, ".uasset") : null);
+
     public Task<string> GraphAsync(string path) => Locked(async () =>
     {
-        var key = ResolveKey(path, ".o.uasset") ?? throw new FileNotFoundException("No editor graph for " + path);
+        var key = EditorGraphKey(path) ?? throw new FileNotFoundException("No editor graph for " + path);
         var file = System.IO.Path.Combine(Dir("graphs"), Safe(key) + ".json");
         if (File.Exists(file)) return file;
         var pkg = await game.Provider.LoadPackageAsync(key);
@@ -206,7 +210,7 @@ public sealed class MaterialService
         var sw = System.Diagnostics.Stopwatch.StartNew();
         var info = await Locked(() => ChainAsync(path));
         await Locked(async () => { SkyValues(info, await DayValuesAsync()); return true; });
-        if (info.Master != null && ResolveKey(info.Master, ".o.uasset") == null)
+        if (info.Master != null && EditorGraphKey(info.Master) == null)
         {
             info.Fallback = true;
             await Locked(() => CookedDefaultsAsync(info));
