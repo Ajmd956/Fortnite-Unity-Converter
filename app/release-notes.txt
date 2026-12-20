@@ -9,6 +9,7 @@
 - Fortnite 44.00 files open again, and the Files tab shows a progress bar with a percentage while it loads
 - New look for the purple buttons, a matching Export to Unity button, and a Reduce Animations setting
 - Version numbers continue from 3.0.0
+- The UEFN missing-files count is more accurate: it reads each file's name table instead of every piece of text in the file, so file paths from the computer that made the asset are no longer listed, and files that are in your folder under another project name or are folder paths are no longer counted as missing. The saved list says how many files were read each way
 
 ## Known limits
 - The UEFN Files tab and Export to Unity are new and have only been checked on test data. If something fails, send the log

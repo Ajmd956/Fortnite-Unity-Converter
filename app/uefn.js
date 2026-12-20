@@ -1,6 +1,8 @@
 // Scans a folder of loose, uncooked Unreal files (a UEFN export): sorts every package into shaders, particles, meshes,
 // sounds and textures, and lists what each one refers to that is not in the folder. It reads only the start of each
-// file (the name table), so it does not depend on the package's save version.
+// file. The name table is found by its own structure (a count and an offset followed by that many valid names), so it
+// does not depend on the package's save version. A file whose name table cannot be found is read the older way, as
+// plain text over the start of the file, and is counted in the report.
 const fs = require('fs')
 const path = require('path')
 
@@ -58,13 +60,16 @@ function readHead(file, size) {
 
 function listPackages(root) {
   const out = []
+  const dirs = new Set()
   const walk = dir => {
     let entries = []
     try { entries = fs.readdirSync(dir, { withFileTypes: true }) } catch (e) { return }
     for (const d of entries) {
       const full = path.join(dir, d.name)
-      if (d.isDirectory()) walk(full)
-      else if (PACKAGE_EXT.test(d.name)) {
+      if (d.isDirectory()) {
+        dirs.add(slash(path.relative(root, full)).toLowerCase())
+        walk(full)
+      } else if (PACKAGE_EXT.test(d.name)) {
         let size = 0
         try { size = fs.statSync(full).size } catch (e) {}
         out.push({ full, rel: slash(path.relative(root, full)), size })
@@ -72,7 +77,62 @@ function listPackages(root) {
     }
   }
   walk(root)
+  return { files: out, dirs }
+}
+
+function parseNames(buf, offset, count) {
+  const out = []
+  let p = offset
+  for (let n = 0; n < count; n++) {
+    if (p + 4 > buf.length) return out.length >= 8 ? out : null
+    const len = buf.readInt32LE(p)
+    p += 4
+    if (len === 0 || len > 2048 || len < -2048) return null
+    let name
+    if (len > 0) {
+      if (p + len + 4 > buf.length) return out.length >= 8 ? out : null
+      if (buf[p + len - 1] !== 0) return null
+      for (let k = 0; k < len - 1; k++) if (buf[p + k] < 0x20 || buf[p + k] > 0x7e) return null
+      name = buf.toString('latin1', p, p + len - 1)
+      p += len
+    } else {
+      const bytes = -len * 2
+      if (p + bytes + 4 > buf.length) return out.length >= 8 ? out : null
+      if (buf.readUInt16LE(p + bytes - 2) !== 0) return null
+      name = buf.toString('utf16le', p, p + bytes - 2)
+      p += bytes
+    }
+    p += 4
+    out.push(name)
+  }
   return out
+}
+
+function readNameTable(buf) {
+  const limit = Math.min(buf.length - 8, 8192)
+  for (let i = 0; i < limit; i++) {
+    const count = buf.readInt32LE(i)
+    const offset = buf.readInt32LE(i + 4)
+    if (count < 8 || count > 400000 || offset < i + 8 || offset >= buf.length - 8) continue
+    const names = parseNames(buf, offset, count)
+    if (names) return names
+  }
+  return null
+}
+
+function isRepeatedMount(parts) {
+  return parts.length >= 3 && parts[0].toLowerCase() === parts[1].toLowerCase()
+}
+
+function findUnderOtherRoot(parts, byRel, dirs) {
+  const first = isRepeatedMount(parts) ? 2 : 1
+  for (let k = first; k < parts.length; k++) {
+    const tail = parts.slice(k)
+    if (tail.length < 2 && !(isRepeatedMount(parts) && k === 2)) break
+    const rel = tail.join('/').toLowerCase()
+    if (byRel.has(rel) || dirs.has(rel)) return k
+  }
+  return -1
 }
 
 function classify(name, rel, tokens) {
@@ -99,13 +159,19 @@ function tokensOf(buf) {
 async function scan(folder, onProgress) {
   const root = path.resolve(folder)
   const folderName = path.basename(root)
-  const files = listPackages(root)
+  const listed = listPackages(root)
+  const files = listed.files
+  const dirs = listed.dirs
   const byRel = new Map()
   for (const f of files) byRel.set(slash(f.rel).replace(PACKAGE_EXT, '').toLowerCase(), f)
   const folderSeg = '/' + folderName.toLowerCase() + '/'
   const roots = new Map()
+  const otherRoots = new Map()
   const items = []
   let redirectors = 0
+  let nameTableFiles = 0
+  let textReadFiles = 0
+  let underOtherRoot = 0
   let done = 0
   const queue = files.slice()
 
@@ -114,7 +180,14 @@ async function scan(folder, onProgress) {
       const f = queue.shift()
       let tokens = new Set()
       let failed = ''
-      try { tokens = tokensOf(await readHead(f.full, f.size)) } catch (e) { failed = e.message }
+      let viaNames = false
+      try {
+        const head = await readHead(f.full, f.size)
+        const names = readNameTable(head)
+        if (names) { tokens = new Set(names); viaNames = true } else tokens = tokensOf(head)
+      } catch (e) { failed = e.message }
+      if (viaNames) nameTableFiles++
+      else if (!failed) textReadFiles++
       done++
       if (onProgress && done % 25 === 0) onProgress(done, files.length)
       const name = path.basename(f.rel).replace(PACKAGE_EXT, '')
@@ -131,11 +204,19 @@ async function scan(folder, onProgress) {
           const first = pkg.slice(1, pkg.indexOf('/', 1))
           if (first && first.toLowerCase() !== folderName.toLowerCase()) roots.set(first, (roots.get(first) || 0) + 1)
           const rel = lower.slice(at + folderSeg.length)
-          if (rel === self || byRel.has(rel)) continue
+          if (rel === self || byRel.has(rel) || dirs.has(rel)) continue
           missing.project.push(pkg)
         } else if (/^\/Game\//i.test(pkg)) missing.game.push(pkg)
         else if (ENGINE_ROOTS.test(pkg)) missing.engine.push(pkg)
-        else missing.project.push(pkg)
+        else {
+          const parts = pkg.split('/').filter(Boolean)
+          const k = findUnderOtherRoot(parts, byRel, dirs)
+          if (k >= 0) {
+            underOtherRoot++
+            const prefix = parts.slice(0, k).join('/')
+            otherRoots.set(prefix, (otherRoots.get(prefix) || 0) + 1)
+          } else missing.project.push(pkg)
+        }
       }
       items.push({
         name, rel: slash(f.rel), size: f.size, cat: c.cat, cls: c.cls, how: c.how, failed,
@@ -150,7 +231,8 @@ async function scan(folder, onProgress) {
   for (const c of CATEGORIES) counts[c] = 0
   for (const it of items) counts[it.cat]++
   const rootList = Array.from(roots.entries()).sort((a, b) => b[1] - a[1]).map(e => e[0])
-  return { folder: root, folderName, roots: rootList, counts, redirectors, total: items.length, items }
+  const otherList = Array.from(otherRoots.entries()).sort((a, b) => b[1] - a[1]).map(e => e[0])
+  return { folder: root, folderName, roots: rootList, otherRoots: otherList, counts, redirectors, total: items.length, nameTableFiles, textReadFiles, underOtherRoot, items }
 }
 
 // What the scanned files refer to but the folder does not hold, as one list: each missing package once, with the files that need it.
@@ -161,7 +243,10 @@ function missingReport(result) {
     ['engine', 'Unreal Engine files (ship with Unreal)']
   ]
   const unique = {}
-  const lines = ['UEFN MISSING REFERENCES', '=======================', 'folder: ' + result.folder, result.total + ' packages scanned', '']
+  const lines = ['UEFN MISSING REFERENCES', '=======================', 'folder: ' + result.folder, result.total + ' packages scanned']
+  lines.push('read from the name table: ' + (result.nameTableFiles || 0) + ' files; read as plain text (older way, can list stray text as references): ' + (result.textReadFiles || 0) + ' files')
+  if (result.underOtherRoot) lines.push(result.underOtherRoot + ' references point at files that are in your folder under another project name, so they are not counted as missing: ' + (result.otherRoots || []).slice(0, 8).map(r => '/' + r + '/').join(' '))
+  lines.push('')
   const totals = {}
   for (const [key, title] of kinds) {
     const by = new Map()
