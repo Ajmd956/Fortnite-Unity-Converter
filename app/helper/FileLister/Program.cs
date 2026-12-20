@@ -51,6 +51,7 @@ var gameEngine = Enum.TryParse<EGame>(ArgValue(args, "--ue").Trim(), true, out v
 // --loose-roots a,b,c : the project names those files are referred to by (found by the app's folder scan).
 LooseFolder.Folder = ArgValue(args, "--loose").Trim();
 LooseFolder.Roots = ArgValue(args, "--loose-roots").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+LooseFolder.Prefixes = ArgValue(args, "--loose-prefixes").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
 var serve = Array.IndexOf(args, "--serve") >= 0;
 var noApi = Array.IndexOf(args, "--no-api") >= 0;

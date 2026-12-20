@@ -404,9 +404,13 @@ function looseArgs() {
   const folder = (uefnScan && uefnScan.folder) || settings.uefnFolder || ''
   if (!folder || !fs.existsSync(folder)) { looseMounted = ''; return [] }
   const roots = ((uefnScan && uefnScan.roots) || settings.uefnRoots || []).join(',')
-  looseMounted = folder + '|' + roots
+  const prefixes = ((uefnScan && uefnScan.otherRoots) || settings.uefnPrefixes || []).join(',')
+  looseMounted = folder + '|' + roots + '|' + prefixes
   uefnLaunch = folder
-  return roots ? ['--loose', folder, '--loose-roots', roots] : ['--loose', folder]
+  const args = ['--loose', folder]
+  if (roots) args.push('--loose-roots', roots)
+  if (prefixes) args.push('--loose-prefixes', prefixes)
+  return args
 }
 
 function startTypeServer() {
@@ -3692,10 +3696,10 @@ ipcMain.handle('uefn:scan', async (_e, folder) => {
     uefnScan = result
     // Niagara systems are told apart by name; a system that is named some other way is registered here so the converter accepts it
     for (const it of result.items) if (it.cls === 'NiagaraSystem') typeCache.set(uefn.assetPath(result, it), 'NiagaraSystem')
-    settings = Object.assign({}, settings, { uefnFolder: result.folder, uefnRoots: result.roots })
+    settings = Object.assign({}, settings, { uefnFolder: result.folder, uefnRoots: result.roots, uefnPrefixes: result.otherRoots || [] })
     store.save(settingsFile, settings)
     // The helper reads the folder when it starts, so a different folder or project-name list means a restart on the next conversion
-    const wanted = result.folder + '|' + result.roots.join(',')
+    const wanted = result.folder + '|' + result.roots.join(',') + '|' + (result.otherRoots || []).join(',')
     if (typeServer && wanted !== looseMounted) {
       stopTypeServer()
       looseMounted = ''

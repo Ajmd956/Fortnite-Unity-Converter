@@ -8,6 +8,9 @@ static class LooseFolder
 {
     public static string Folder = string.Empty;
     public static string[] Roots = [];
+    // Names the folder's own files are referred to by in other projects, for example DogPack_RiftMP/DogPack_RiftMP or MyTestMap/UEFN_Stuff2.
+    // A file at <folder>/Props/X is also registered as /<prefix>/Props/X, so a reference written that way opens the same file.
+    public static string[] Prefixes = [];
 
     static readonly HashSet<string> Extensions = new(StringComparer.OrdinalIgnoreCase) { "uasset", "umap", "uexp", "ubulk", "uptnl" };
 
@@ -29,6 +32,13 @@ static class LooseFolder
                 if (root.Length == 0 || root.Equals(dir.Name, StringComparison.OrdinalIgnoreCase)) continue;
                 var aliased = new OsGameFile(parent, info, root + "/", provider.Versions);
                 files[aliased.Path] = aliased;
+            }
+            foreach (var prefix in Prefixes)
+            {
+                var name = prefix.Trim('/', '\\');
+                if (name.Length == 0) continue;
+                var viaPrefix = new OsGameFile(dir, info, name + "/", provider.Versions);
+                files[viaPrefix.Path] = viaPrefix;
             }
         }
         // With a Fortnite install mounted, the provider rewrites a path whose first folder is not Game, Engine or the project name

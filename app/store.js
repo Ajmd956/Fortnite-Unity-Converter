@@ -16,6 +16,7 @@ const defaults = {
   fortniteArchive: '',
   uefnFolder: '',
   uefnRoots: [],
+  uefnPrefixes: [],
   gameVersion: '',
   ueVersion: '',
   localTextures: false,
