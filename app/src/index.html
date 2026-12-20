@@ -5726,7 +5726,9 @@ async function ufScan(folder) {
   fileHistAt = 0
   fileDir = ''
   goDir('')
-  setStatus(res.scan.total + ' packages found' + (res.scan.redirectors ? ', ' + res.scan.redirectors + ' empty redirectors skipped' : ''))
+  const headerNote = res.scan.version && res.scan.version.ue5 ? ', UE5 file version ' + res.scan.version.ue5 : ''
+  const tableNote = (res.scan.textReadFiles || 0) > (res.scan.nameTableFiles || 0) ? ' — most files had no name table, so some may be filed under the wrong type' : ''
+  setStatus(res.scan.total + ' packages found' + (res.scan.redirectors ? ', ' + res.scan.redirectors + ' empty redirectors skipped' : '') + headerNote + tableNote)
   const mi = res.missing
   if (mi && (mi.unique.project || mi.unique.game || mi.unique.engine)) {
     showNotice({

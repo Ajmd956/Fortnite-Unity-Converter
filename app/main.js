@@ -3705,6 +3705,11 @@ ipcMain.handle('uefn:scan', async (_e, folder) => {
       looseMounted = ''
     }
     if (fileSource === 'uefn') await applyUefnIndex()
+    const v = result.version
+    if (v && v.error) send('engine:log', '[uefn] package header of ' + v.file + ': ' + v.error + '\n')
+    else if (v) send('engine:log', '[uefn] package header of ' + v.file + ': legacy ' + v.legacy + ', UE4 ' + v.ue4 + ', UE5 ' + v.ue5 + ', licensee ' + v.licensee + (v.ue4 === 0 && v.ue5 === 0 ? ' (no version stored, cooked)' : '') + '\n')
+    send('engine:log', '[uefn] name tables read in ' + (result.nameTableFiles || 0) + ' files, plain-text fallback in ' + (result.textReadFiles || 0) + '. Opening a file is checked in the Console the next time the helper starts ([uefn-check]).\n')
+    if ((result.textReadFiles || 0) > (result.nameTableFiles || 0)) send('engine:log', '[uefn] most files had no readable name table, so some are filed under the wrong type and a preview can open the wrong viewer.\n')
     // What the folder refers to but does not hold is saved as a list next to the app's other files
     let missing = null
     try {

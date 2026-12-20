@@ -152,6 +152,22 @@ function classify(name, rel, tokens) {
   return { cls: 'Unknown', cat: 'other', how: 'none' }
 }
 
+function packageVersion(buf) {
+  if (!buf || buf.length < 20) return null
+  const tag = buf.readUInt32LE(0)
+  if (tag !== 0x9E2A83C1) return { error: 'not a package (first bytes 0x' + tag.toString(16) + ')' }
+  let p = 4
+  const legacy = buf.readInt32LE(p); p += 4
+  if (legacy !== -4) p += 4
+  if (p + 8 > buf.length) return null
+  const ue4 = buf.readInt32LE(p); p += 4
+  let ue5 = 0
+  if (legacy <= -8) { ue5 = buf.readInt32LE(p); p += 4 }
+  if (p + 4 > buf.length) return null
+  const licensee = buf.readInt32LE(p)
+  return { legacy, ue4, ue5, licensee }
+}
+
 function tokensOf(buf) {
   const text = buf.toString('latin1')
   const set = new Set()
@@ -176,6 +192,7 @@ async function scan(folder, onProgress) {
   let nameTableFiles = 0
   let textReadFiles = 0
   let underOtherRoot = 0
+  let version = null
   let done = 0
   const queue = files.slice()
 
@@ -187,6 +204,7 @@ async function scan(folder, onProgress) {
       let viaNames = false
       try {
         const head = await readHead(f.full, f.size)
+        if (!version) version = Object.assign({ file: f.rel }, packageVersion(head) || { error: 'header too short' })
         const names = readNameTable(head)
         if (names) { tokens = new Set(names); viaNames = true } else tokens = tokensOf(head)
       } catch (e) { failed = e.message }
@@ -237,7 +255,7 @@ async function scan(folder, onProgress) {
   for (const it of items) counts[it.cat]++
   const rootList = Array.from(roots.entries()).sort((a, b) => b[1] - a[1]).map(e => e[0])
   const otherList = Array.from(otherRoots.entries()).sort((a, b) => b[1] - a[1]).map(e => e[0])
-  return { folder: root, folderName, roots: rootList, otherRoots: otherList, counts, redirectors, total: items.length, nameTableFiles, textReadFiles, underOtherRoot, items }
+  return { folder: root, folderName, roots: rootList, otherRoots: otherList, counts, redirectors, total: items.length, nameTableFiles, textReadFiles, underOtherRoot, version, items }
 }
 
 // A project file's path without the project name in front, so /A/UEFN_Stuff/Props/X and /B/B/Props/X compare equal

@@ -102,57 +102,129 @@ static class LooseFolder
         catch (Exception e) { return "could not read: " + Describe(e); }
     }
 
-    // After the folder is mounted: tries a few of its own files and says exactly where each one stops working
+    // After the folder is mounted and the API's path lookup is ready: tries a few of its own files and says exactly where each one stops working.
     public static void Check(DefaultFileProvider provider)
     {
         if (PlainKeys.Count == 0) return;
-        var keys = PlainKeys.ToArray();
-        Task.Run(() =>
+        var keys = PlainKeys.Where(k => k.EndsWith(".uasset", StringComparison.OrdinalIgnoreCase) || k.EndsWith(".umap", StringComparison.OrdinalIgnoreCase)).ToArray();
+        if (keys.Length == 0) { Out("[uefn-check] no .uasset or .umap files were mounted"); return; }
+        try
         {
-            try
+            Out("[uefn-check] Unreal version " + provider.Versions.Game + ", project name '" + provider.ProjectName + "', mappings " + (provider.MappingsContainer is null ? "NONE" : "loaded") + ", " + PlainKeys.Count + " loose files, project-name aliases: " + string.Join(" ", Roots) + ", other names: " + string.Join(" ", Prefixes));
+            var picks = new List<(string Label, string Key)>();
+            foreach (var label in new[] { "texture", "model", "material", "sound", "niagara" })
             {
-                Out("[uefn-check] Unreal version " + provider.Versions.Game + ", project name '" + provider.ProjectName + "', mappings " + (provider.MappingsContainer is null ? "NONE" : "loaded") + ", " + keys.Length + " loose files, project-name aliases: " + string.Join(" ", Roots) + ", other names: " + string.Join(" ", Prefixes));
-                var picks = new List<(string Label, string Key)>();
-                foreach (var (label, needle) in new[] { ("texture", "/Textures/"), ("model", "/Models/"), ("material", "/Materials/"), ("sound", "/SFX/"), ("niagara", "/Niagara_Effects/") })
+                var hit = Pick(keys, label);
+                if (hit is not null && !picks.Any(p => p.Key == hit)) picks.Add((label, hit));
+            }
+            if (picks.Count == 0) picks.Add(("first", keys[0]));
+            foreach (var (label, key) in picks)
+            {
+                var stem = key.Contains('.') ? key[..key.LastIndexOf('.')] : key;
+                string registered;
+                try { registered = "plain key " + (provider.Files.ContainsKey(key) ? "yes" : "NO") + ", looked-up key " + (provider.Files.ContainsKey(provider.FixPath(key)) ? "yes" : "NO"); }
+                catch (Exception e) { registered = "key check failed: " + Describe(e); }
+                string found = "not found";
+                string loaded = "not tried";
+                string header = "n/a";
+                string resolved = "";
+                try
                 {
-                    var hit = keys.FirstOrDefault(k => k.EndsWith(".uasset", StringComparison.OrdinalIgnoreCase) && k.Contains(needle, StringComparison.OrdinalIgnoreCase));
-                    if (hit is not null && !picks.Any(p => p.Key == hit)) picks.Add((label, hit));
-                }
-                if (picks.Count == 0) picks.Add(("first", keys[0]));
-                foreach (var (label, key) in picks)
-                {
-                    var stem = key.Contains('.') ? key[..key.LastIndexOf('.')] : key;
-                    string registered;
-                    try { registered = "plain key " + (provider.Files.ContainsKey(key) ? "yes" : "NO") + ", looked-up key " + (provider.Files.ContainsKey(provider.FixPath(key)) ? "yes" : "NO"); }
-                    catch (Exception e) { registered = "key check failed: " + Describe(e); }
-                    string found = "not found";
-                    string loaded = "not tried";
-                    string header = "n/a";
-                    try
+                    if (OpenPackage(provider, stem, out var package))
                     {
-                        if (provider.TryGetGameFile(stem, out var file))
+                        found = "found";
+                        if (provider.TryGetGameFile(stem, out var lookedUp) || provider.TryGetGameFile(key, out lookedUp))
+                            header = Header(lookedUp);
+                        var first = package.GetExport(0);
+                        loaded = "loaded, " + package.ExportsLazy.Length + " exports, first is " + (first?.GetType().Name ?? "none");
+                    }
+                    else
+                    {
+                        loaded = "FAILED file not found under the name the viewer uses";
+                        if (AssetExport.Materials is { } materials)
                         {
-                            found = "found";
-                            header = Header(file);
-                            try
-                            {
-                                if (provider.TryLoadPackage(stem, out var package))
-                                {
-                                    var first = package.GetExport(0);
-                                    loaded = "loaded, " + package.ExportsLazy.Length + " exports, first is " + (first?.GetType().Name ?? "none");
-                                }
-                                else loaded = "could not be loaded (no error given)";
-                            }
-                            catch (Exception e) { loaded = "FAILED " + Describe(e); }
+                            var keyTried = materials.ResolveKey("/" + stem, ".uasset");
+                            resolved = keyTried is null ? " ResolveKey found nothing" : " ResolveKey returned '" + keyTried + "'";
                         }
                     }
-                    catch (Exception e) { found = "lookup failed: " + Describe(e); }
-                    Out("[uefn-check] " + label + " " + stem + ": " + registered + "; lookup " + found + "; header " + header + "; open " + loaded);
                 }
-                Out("[uefn-check] done");
+                catch (Exception e) { loaded = "FAILED " + Describe(e); }
+                Out("[uefn-check] " + label + " " + stem + ": " + registered + "; lookup " + found + "; header " + header + "; open " + loaded + resolved);
             }
-            catch (Exception e) { Out("[uefn-check] stopped: " + Describe(e)); }
-        });
+            Out("[uefn-check] done");
+        }
+        catch (Exception e) { Out("[uefn-check] stopped: " + Describe(e)); }
+    }
+
+    // Folder names from a real UEFN project (Assets/VFX, Meshes, ...) and the file-name prefixes the Files tab uses.
+    static string? Pick(string[] keys, string label)
+    {
+        string[] needles = label switch
+        {
+            "texture" => ["/textures/", "/texture/"],
+            "model" => ["/models/", "/meshes/", "/mesh/", "/staticmeshes/"],
+            "material" => ["/materials/", "/material/"],
+            "sound" => ["/sfx/", "/audio/", "/sounds/", "/sound/"],
+            "niagara" => ["/niagara", "/vfx/", "/particles/", "/emitters/"],
+            _ => []
+        };
+        string[] prefixes = label switch
+        {
+            "texture" => ["/t_"],
+            "model" => ["/sm_", "/skm_", "/sk_"],
+            "material" => ["/mi_", "/m_", "/mf_"],
+            "sound" => ["/sw_", "/sc_"],
+            "niagara" => ["/ns_", "/ne_"],
+            _ => []
+        };
+        foreach (var key in keys)
+        {
+            var low = key.ToLowerInvariant();
+            if (needles.Any(n => low.Contains(n, StringComparison.Ordinal)) || prefixes.Any(p => low.Contains(p, StringComparison.Ordinal))) return key;
+        }
+        return null;
+    }
+
+    // The same lookup the material service uses, then the plain path. TryLoadPackage on the path the Files tab shows
+    // misses a loose file whose key was rewritten to FortniteGame/Plugins/GameFeatures/... .
+    public static bool OpenPackage(DefaultFileProvider provider, string path, out IPackage package)
+    {
+        package = null!;
+        var clean = path.Trim().Replace('\\', '/').TrimStart('/');
+        if (clean.Length == 0) return false;
+        var slash = clean.LastIndexOf('/');
+        var dot = clean.IndexOf('.', slash + 1);
+        var stem = dot >= 0 ? clean[..dot] : clean;
+        var tries = new List<string>();
+        if (AssetExport.Materials is { } materials)
+        {
+            foreach (var guess in new[] { "/" + stem, "/" + clean, stem })
+            {
+                try
+                {
+                    var key = materials.ResolveKey(guess, ".uasset") ?? materials.ResolveKey(guess, ".umap");
+                    if (!string.IsNullOrEmpty(key)) tries.Add(key);
+                }
+                catch (Exception) { }
+            }
+        }
+        tries.Add(stem);
+        tries.Add(clean);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var t in tries)
+        {
+            if (!seen.Add(t)) continue;
+            try
+            {
+                if (provider.TryLoadPackage(t, out var found) && found is not null)
+                {
+                    package = found;
+                    return true;
+                }
+            }
+            catch (Exception) { }
+        }
+        return false;
     }
 
     // Used as an exception filter on a preview or export: writes why it failed and always returns false, so the error carries on as before

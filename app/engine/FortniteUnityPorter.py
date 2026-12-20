@@ -3631,6 +3631,9 @@ def premul_energy_hole(text, shader_name):
 
 FB_SHORT_CODES = {"d": "diffuse", "bc": "diffuse", "n": "normal", "nrm": "normal", "s": "mask", "srm": "mask", "smr": "mask",
                   "orm": "mask", "rmo": "mask", "mrao": "mask", "e": "emissive"}
+# Effect textures cooked without a material graph. Their names are the only clue to what they draw.
+FB_FX_WORDS = ("smoke", "cloud", "flame", "fluid", "fire", "caustic", "star", "trail", "energy", "ember",
+               "spark", "dust", "ink", "splash", "beam", "streak", "shimmer", "plasma", "shard", "glow")
 
 
 def fb_tokens(name):
@@ -3655,6 +3658,8 @@ def fb_role(name, asset=False):
         return "mask"
     if "noise" not in key and any(w in key for w in ("emissive", "emission", "glow")):
         return "emissive"
+    if asset and "noise" not in key and "turbulence" not in key and any(w in key for w in FB_FX_WORDS):
+        return "emissive"
     if "opacity" in key or "alphamask" in key or key == "alpha":
         return "opacity"
     if any(w in key for w in ("diffuse", "basecolor", "albedo")) or key in ("color", "colour"):
@@ -3669,6 +3674,7 @@ def fb_pick_textures(entry):
     params = entry.get("textures") or {}
     refs = entry.get("referenced_textures") or []
     picked, skipped, seen = {}, [], set()
+    unused = []
     order = []
     for pname, path in params.items():
         if path:
@@ -3684,13 +3690,15 @@ def fb_pick_textures(entry):
             role = fb_role(os.path.basename(path).split(".")[0], asset=True)
         if role is None or path.lstrip("/").lower() in seen:
             skipped.append(label)
+            unused.append({"path": path, "label": label})
             continue
         if role in picked or layer > 1:
             skipped.append(label)
+            unused.append({"path": path, "label": label})
             continue
         picked[role] = {"path": path, "label": label}
         seen.add(path.lstrip("/").lower())
-    return picked, skipped
+    return picked, skipped, unused
 
 
 def fb_scalar(entry, pattern, default=None):
@@ -3738,7 +3746,21 @@ def build_fallback(entry, name):
     tr = FallbackResult(entry)
     asset = entry.get("asset") or {}
     ov = entry.get("overrides") or {}
-    picked, skipped = fb_pick_textures(entry)
+    picked, skipped, unused = fb_pick_textures(entry)
+    sm = str(ov.get("ShadingModel") or asset.get("ShadingModel") or "").split("::")[-1]
+    unlit = "Unlit" in sm
+    if unlit and "normal" in picked:
+        skipped.append(picked.pop("normal")["label"])
+    if "emissive" not in picked and "diffuse" not in picked:
+        role = "emissive" if unlit else "diffuse"
+        for item in unused:
+            if fb_role(item["label"], asset=True) == "normal":
+                continue
+            picked[role] = {"path": item["path"], "label": item["label"]}
+            if item["label"] in skipped:
+                skipped.remove(item["label"])
+            tr.notes.append("no texture had a standard role, so %s is used as the %s" % (item["label"], "glow" if unlit else "colour"))
+            break
     used_props = set()
     for role in ("diffuse", "normal", "mask", "emissive", "opacity"):
         if role not in picked:
@@ -3755,8 +3777,6 @@ def build_fallback(entry, name):
                                              "normal": role == "normal"}
     bm_raw = ov.get("BlendMode") or asset.get("BlendMode") or "BLEND_Opaque"
     bm, bm_known = norm_blend(bm_raw)
-    sm = str(ov.get("ShadingModel") or asset.get("ShadingModel") or "").split("::")[-1]
-    unlit = "Unlit" in sm
     if "TwoSided" in ov:
         two, two_from = truthy(ov["TwoSided"]), "set by the material instance"
     else:
@@ -3902,6 +3922,8 @@ def build_fallback(entry, name):
         o.append("            emis += baseRgb;")
     if "opacity" in picked:
         o.append("            float alphaIn = tex2D(%s, uv).r;" % picked["opacity"]["prop"])
+    elif unlit and "emissive" in picked and "diffuse" not in picked and bm in ("BLEND_Masked", "BLEND_Translucent", "BLEND_AlphaComposite", "BLEND_AlphaHoldout", "BLEND_Additive"):
+        o.append("            float alphaIn = tex2D(%s, uv).a;" % picked["emissive"]["prop"])
     elif bm in ("BLEND_Masked", "BLEND_Translucent", "BLEND_AlphaComposite", "BLEND_AlphaHoldout"):
         o.append("            float alphaIn = baseA;")
     else:

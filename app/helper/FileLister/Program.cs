@@ -137,7 +137,6 @@ try
     provider.ReadNaniteData = loadNanite; // Fortnite Porting turns this on by default; Nanite meshes fail to read without it
     var looseMounted = LooseFolder.Mount(provider);
     if (looseMounted > 0) Say("log: " + looseMounted + " loose files mounted from " + LooseFolder.Folder);
-    if (looseMounted > 0) LooseFolder.Check(provider);
 
     if (!custom)
     {
@@ -230,6 +229,7 @@ try
             }
         }
 
+        if (looseMounted > 0) LooseFolder.Check(provider);
         Say("ready");
         string? request;
         while ((request = Console.In.ReadLine()) is not null)
@@ -332,7 +332,6 @@ static async Task<int> ServeWithoutFiles(string reason, string cache, int port, 
     }
     var looseCount = LooseFolder.Mount(provider);
     if (looseCount > 0) Say("log: " + looseCount + " loose files mounted from " + LooseFolder.Folder);
-    if (looseCount > 0) LooseFolder.Check(provider);
     Bridge? bridge = null;
     if (!noApi)
     {
@@ -356,19 +355,45 @@ static async Task<int> ServeWithoutFiles(string reason, string cache, int port, 
     }
 
     Say("api: nofiles " + reason);
+    if (looseCount > 0) LooseFolder.Check(provider);
     Say("ready");
     string? request;
     while ((request = Console.In.ReadLine()) is not null)
     {
         request = request.Trim();
         if (request.Length == 0) continue;
+        if (looseCount == 0)
+        {
+            if (request.StartsWith("export\t", StringComparison.Ordinal))
+            {
+                var denied = request.Split('\t');
+                if (denied.Length >= 4) Say("export\t" + denied[1] + "\t" + denied[2] + "\terror\tThe game files are not loaded (" + reason + ")");
+            }
+            else Say("type\t" + request + "\t?");
+            continue;
+        }
         if (request.StartsWith("export\t", StringComparison.Ordinal))
         {
             var parts = request.Split('\t');
-            if (parts.Length >= 4) Say("export\t" + parts[1] + "\t" + parts[2] + "\terror\tThe game files are not loaded (" + reason + ")");
+            if (parts.Length < 4) continue;
+            var kind = parts[1];
+            var assetPath = parts[2];
+            var outRoot = parts[3];
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    var file = await AssetExport.RunAsync(provider, kind, assetPath, outRoot);
+                    Say("export\t" + kind + "\t" + assetPath + "\tok\t" + file);
+                }
+                catch (Exception ex)
+                {
+                    Say("export\t" + kind + "\t" + assetPath + "\terror\t" + ex.Message.Replace('\r', ' ').Replace('\n', ' ').Replace('\t', ' '));
+                }
+            });
             continue;
         }
-        Say("type\t" + request + "\t?");
+        Say("type\t" + request + "\t" + ResolveClass(provider, request));
     }
     bridge?.Dispose();
     return 0;
@@ -399,7 +424,7 @@ static string ResolveClass(DefaultFileProvider provider, string path)
     try
     {
         var clean = path.TrimStart('/');
-        if (!provider.TryLoadPackage(clean, out var package)) return "?";
+        if (!LooseFolder.OpenPackage(provider, clean, out var package)) return "?";
         var fileName = clean.Substring(clean.LastIndexOf('/') + 1);
         var dot = fileName.IndexOf('.');
         if (dot >= 0) fileName = fileName.Substring(0, dot);

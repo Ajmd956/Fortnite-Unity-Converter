@@ -74,19 +74,34 @@ static class AssetExport
                 case "raw":
                 {
                     string? firstRaw = null;
-                    foreach (var ext in new[] { "uasset", "umap", "uexp", "ubulk", "uptnl" })
+                    var bases = new List<string> { stem };
+                    if (Materials is { } materials)
                     {
-                        if (!provider.TrySaveAsset(stem + "." + ext, out var data)) continue;
-                        var rawFile = Path.Combine(outRoot, name + "." + ext);
-                        await File.WriteAllBytesAsync(rawFile, data);
-                        firstRaw ??= rawFile;
+                        var resolved = materials.ResolveKey("/" + stem, ".uasset") ?? materials.ResolveKey("/" + stem, ".umap");
+                        if (!string.IsNullOrEmpty(resolved))
+                        {
+                            var slash = resolved.LastIndexOf('/');
+                            var dot = resolved.IndexOf('.', slash + 1);
+                            bases.Insert(0, dot >= 0 ? resolved[..dot] : resolved);
+                        }
+                    }
+                    foreach (var b in bases.Distinct(StringComparer.OrdinalIgnoreCase))
+                    {
+                        foreach (var ext in new[] { "uasset", "umap", "uexp", "ubulk", "uptnl" })
+                        {
+                            if (!provider.TrySaveAsset(b + "." + ext, out var data)) continue;
+                            var rawFile = Path.Combine(outRoot, name + "." + ext);
+                            await File.WriteAllBytesAsync(rawFile, data);
+                            firstRaw ??= rawFile;
+                        }
+                        if (firstRaw is not null) break;
                     }
                     if (firstRaw is null) throw new FileNotFoundException("that file is not in the game archives");
                     return firstRaw;
                 }
                 case "json":
                 {
-                    if (!provider.TryLoadPackage(clean, out var package))
+                    if (!LooseFolder.OpenPackage(provider, clean, out var package))
                         throw new FileNotFoundException("that file is not in the game archives");
                     var json = JsonConvert.SerializeObject(package.GetExports(), new JsonSerializerSettings
                     {
