@@ -331,9 +331,14 @@ def renderer_spec(folder, emname, rtype_name, rp, show_tagged=False):
             "subImage": [rp.get("SubImageSize", {}).get("X", 1.0), rp.get("SubImageSize", {}).get("Y", 1.0)],
         })
     elif rs["type"] == "Mesh":
-        mesh = rp["Meshes"][0]
+        listed = [m for m in (rp.get("Meshes") or []) if m and m.get("Mesh")]
+        if not listed:
+            rs["hidden"] = "its mesh list holds no mesh in the file"
+            note("MISSING", emname + ": mesh renderer lists no mesh, left out (settings in the file: " + ", ".join(sorted(rp.keys())) + ")")
+            return rs
+        mesh = listed[0]
         mesh_name = asset_name(mesh.get("Mesh"))
-        all_meshes = [asset_name(m.get("Mesh")) for m in rp["Meshes"] if m and m.get("Mesh")]
+        all_meshes = [asset_name(m.get("Mesh")) for m in listed]
         ov = rp.get("OverrideMaterials", [])
         mats = [asset_name(x.get("ExplicitMat")) for x in ov if x] if rp.get("bOverrideMaterials") is not False else []
         slots = []
@@ -844,6 +849,13 @@ def scripted_emitter_spec(loader, system, em, seconds):
             note("MISSING", name + ": mesh spin changes speed but no particle lived out its life in the replay, so it is not carried")
     if motion.get("width"):
         mods["ribbonWidth"] = motion["width"]
+    if em.get("ribbonPaths"):
+        mods["ribbonPaths"] = {"strands": em["ribbonPaths"], "period": seconds}
+    if em.get("radialBirth"):
+        mods["radialBirth"] = em["radialBirth"]
+        mods.pop("velocity", None)
+        mods.pop("velocityFit", None)
+        note("INFERRED", name + ": every particle starts moving straight out from the centre, built as a Unity sphere shape so the direction matches its position")
     emitter = next((e for e in system.emitters if e.name == name), None)
     renderers = []
     exports = list(NiagaraPorter.renderer_exports(system, emitter) if emitter is not None else [])

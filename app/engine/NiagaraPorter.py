@@ -129,6 +129,7 @@ class Recorder:
     def __init__(self, track=()):
         self.track = list(track)
         self.tracked = {}       # attribute: {particle: [(normalised age, components)]}
+        self.ribbon = {}        # ribbon particle: its birth time and every sample it had, for the tendril meshes
         self.births = []        # (time, count)
         self.total = 0
         self.max_alive = 0
@@ -181,6 +182,7 @@ class Recorder:
         if age is None or life is None or not count:
             return
         age, life = age[0], life[0]
+        self.tick_ribbon(e, count, t0, age, life, rows["Color"])
         if np.any((life > 0) & (age > life * 1.01 + 2 * DT)):
             self.persistent = True
         ok = life > 0
@@ -231,6 +233,59 @@ class Recorder:
         self.ages.append(norm[ok])
         self.colors.append(None if rows["Color"] is None else rows["Color"][:, ok])
         self.sizes.append(None if size is None else size[:, ok])
+
+
+    def tick_ribbon(self, e, count, t0, age, life, color):
+        width, position = e.attribute("RibbonWidth"), e.attribute("Position")
+        ids = e.attribute("UniqueID")
+        if ids is None:
+            ids = e.attribute("ID")
+        if width is None or position is None or ids is None:
+            return
+        order = e.attribute("RibbonLinkOrder")
+        extra = [e.attribute("DynamicMaterialParameter"), e.attribute("DynamicMaterialParameter1")]
+        for j in range(count):
+            if life[j] <= 0:
+                continue
+            key = int(ids[0, j])
+            p = self.ribbon.setdefault(key, {"born": float(t0 - age[j]), "life": float(life[j]),
+                                             "order": float(order[0, j]) if order is not None else float(key), "samples": []})
+            values = [np.array(position[:3, j], np.float64), np.array(width[:1, j], np.float64),
+                      np.array(color[:4, j], np.float64) if color is not None else np.ones(4)]
+            values += [np.array(a[:4, j], np.float64) if a is not None else np.ones(4) for a in extra]
+            p["samples"].append((float(age[j] / life[j]), np.concatenate(values)))
+
+
+RIBBON_AGES = 64
+
+
+def ribbon_paths(r, seconds):
+    """Every ribbon that was born inside the play: its points in link order, each sampled on the same ages.
+    One row per age: x, y, z, width, colour rgba, dynamic parameter 0 and 1. None when it cannot be told apart."""
+    strands = []
+    for p in sorted(r.ribbon.values(), key=lambda x: (x["born"], x["order"])):
+        if p["born"] >= seconds - DT:
+            continue
+        if not strands or p["born"] - strands[-1]["born"] > 0.05:
+            strands.append({"born": p["born"], "life": p["life"], "points": []})
+        strands[-1]["points"].append(p)
+    if not strands or len(strands) > 32:
+        return None
+    grid = np.linspace(0.0, 1.0, RIBBON_AGES)
+    for s in strands:
+        if len(s["points"]) < 2:
+            return None
+        rows = []
+        for p in sorted(s["points"], key=lambda x: x["order"]):
+            ages = np.array([a for a, _ in p["samples"]])
+            if ages.max() < 0.9:
+                return None
+            vals = np.array([v for _, v in p["samples"]])
+            at = np.argsort(ages)
+            cols = np.stack([np.interp(grid, ages[at], vals[at, c]) for c in range(vals.shape[1])], axis=1)
+            rows.append([[r4(v) for v in row] for row in cols])
+        s["born"], s["life"], s["points"] = r4(max(0.0, s["born"])), r4(s["life"]), rows
+    return strands
 
 
 DIAG_TIMES = (0.1, 0.5, 1.0, 2.0, 4.0)
@@ -834,6 +889,22 @@ def fit_position_shape(r):
     return out
 
 
+def radial_birth(r):
+    """Set when every particle was born moving straight away from the emitter's origin: the radius and speed ranges (cm)."""
+    pos, vel = r.initial.get("Position"), r.initial.get("Velocity")
+    if not pos or not vel:
+        return None
+    p, v = np.concatenate(pos, axis=1)[:3].T, np.concatenate(vel, axis=1)[:3].T
+    if len(p) != len(v) or len(p) < 4:
+        return None
+    radius, speed = np.linalg.norm(p, axis=1), np.linalg.norm(v, axis=1)
+    if radius.min() < 1.0 or speed.min() <= 1e-4:
+        return None
+    if float(((p * v).sum(axis=1) / (radius * speed)).min()) < 0.98:
+        return None
+    return {"radius": [r4(radius.min()), r4(radius.max())], "speed": [r4(speed.min()), r4(speed.max())]}
+
+
 def summarize(system, e, r, required, approximate):
     bursts, period, rate = split_births(r.births)
     color, size, start = curves(r)
@@ -862,6 +933,8 @@ def summarize(system, e, r, required, approximate):
         "positionShape": fit_position_shape(r),
         "streams": stream_curves(r),
         "motion": motion_fit(r) if MOTION_FIT else None,
+        "radialBirth": radial_birth(r) if e.local else None,
+        "ribbonPaths": ribbon_paths(r, r.window) if r.ribbon and r.window else None,
         "incompleteStreams": list(getattr(r, "incomplete", [])),
         "noAge": bool(r.total and not r.ages),
         "renderers": renderers(system, e),
@@ -1131,5 +1204,7 @@ def extend_streams(exports, emitters, recorders, gated, seconds):
         em["streams"] = stream_curves(rec)
         if MOTION_FIT:
             em["motion"] = motion_fit(rec)
+        if rec.ribbon:
+            em["ribbonPaths"] = ribbon_paths(rec, seconds) or em.get("ribbonPaths")
         em["incompleteStreams"] = list(getattr(rec, "incomplete", []))
         em["streamSeconds"] = r4(longer)

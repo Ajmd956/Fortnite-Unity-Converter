@@ -445,13 +445,15 @@ public static partial class PorterPropBuilder
         bool isLight = rtype == "Light";
         bool isDecal = rtype == "Decal";
         if (isMesh) BuildMeshParticle(ps, pr, mod, D(rends[0]), name);
-        else if (isRibbon) BuildRibbonParticle(ps, pr, mod, D(rends[0]), name);
+        else if (isRibbon) { if (!BuildTendrils(ps, pr, mod, D(rends[0]), name)) BuildRibbonParticle(ps, pr, mod, D(rends[0]), name); }
         else if (isLight) BuildLightParticle(ps, pr, mod, D(rends[0]), name);
         else BuildSpriteParticle(ps, pr, mod, rends.Count > 0 ? D(rends[0]) : null, name, e.ContainsKey("placeholder") && B(e["placeholder"], false));
         if (isDecal) BuildDecalParticle(pr, name);
         if (!isRibbon && !isLight) BuildRotation(ps, mod, isMesh, name);
         if (!isRibbon && !isLight) BuildRotationFit(ps, mod, name);
         if (isMesh) BuildMeshSpin(ps, mod, name);
+        if (isMesh) FaceFlatMesh(ps, pr, name);
+        BuildRadialBirth(ps, mod, name);
         if (rends.Count > 0 && D(rends[0]).ContainsKey("castShadows") && B(D(rends[0])["castShadows"], false))
             pr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
         if (e.ContainsKey("unhandledModules") && L(e["unhandledModules"]).Count > 0)
@@ -1187,6 +1189,209 @@ public static partial class PorterPropBuilder
         if (mat == null && !string.IsNullOrEmpty(matName)) Miss("material", matName, "its converted shader");
         pr.trailMaterial = mat;
         log.Add("APPROX " + name + ": ribbon renderer built as the Trails module in Ribbon mode (one ribbon joining the particles in birth order, width over the trail from the replay, stretched UVs); Niagara's ribbon IDs, UV tiling and twist are not carried");
+    }
+
+    static bool BuildTendrils(ParticleSystem ps, ParticleSystemRenderer pr, Dictionary<string, object> mod, Dictionary<string, object> r, string name)
+    {
+        if (!mod.ContainsKey("ribbonPaths") || mod["ribbonPaths"] == null) return false;
+        var data = D(mod["ribbonPaths"]);
+        var strands = L(data["strands"]);
+        float period = (float)N(data["period"], 6);
+        string matName = r.ContainsKey("material") ? S(r["material"]) : "";
+        var source = FindMaterial(matName);
+        if (source == null) return false;
+        var shader = TendrilShader(source.shader);
+        if (shader == null) { log.Add("APPROX " + name + ": the tendril shader could not be made from " + source.shader.name + ", so the Unity ribbon was used"); return false; }
+
+        const int segments = 48;
+        int across = segments + 1, ages = L(L(D(strands[0])["points"])[0]).Count, rows = strands.Count * across;
+        var pos = new Color[ages * rows];
+        var col = new Color[ages * rows];
+        var dp0 = new Color[ages * rows];
+        var dp1 = new Color[ages * rows];
+        var verts = new List<Vector3>();
+        var uv0 = new List<Vector4>();
+        var uv1 = new List<Vector4>();
+        var tris = new List<int>();
+        for (int s = 0; s < strands.Count; s++)
+        {
+            var strand = D(strands[s]);
+            var points = L(strand["points"]);
+            for (int a = 0; a < ages; a++)
+            {
+                var keys = new List<float[]>();
+                foreach (var point in points)
+                {
+                    var row = L(L(point)[a]);
+                    var k = new float[16];
+                    for (int c = 0; c < 16; c++) k[c] = (float)N(row[c], 0);
+                    keys.Add(k);
+                }
+                for (int j = 0; j < across; j++)
+                {
+                    float t = j / (float)segments * (keys.Count - 1);
+                    int i = Mathf.Min((int)t, keys.Count - 2);
+                    float f = t - i;
+                    var v = new float[16];
+                    for (int c = 0; c < 16; c++)
+                    {
+                        float p1 = keys[i][c], p2 = keys[i + 1][c];
+                        float p0 = i > 0 ? keys[i - 1][c] : 2f * p1 - p2;
+                        float p3 = i + 2 < keys.Count ? keys[i + 2][c] : 2f * p2 - p1;
+                        v[c] = c < 3 ? 0.5f * (2f * p1 + (p2 - p0) * f + (2f * p0 - 5f * p1 + 4f * p2 - p3) * f * f + (3f * p1 - p0 - 3f * p2 + p3) * f * f * f) : Mathf.Lerp(p1, p2, f);
+                    }
+                    int at = (s * across + j) * ages + a;
+                    pos[at] = new Color(v[0] * CmToM, v[2] * CmToM, v[1] * CmToM, v[3] * CmToM);
+                    col[at] = new Color(v[4], v[5], v[6], v[7]);
+                    dp0[at] = new Color(v[8], v[9], v[10], v[11]);
+                    dp1[at] = new Color(v[12], v[13], v[14], v[15]);
+                }
+            }
+            int start = verts.Count;
+            for (int j = 0; j < across; j++)
+            {
+                for (int side = 0; side < 2; side++)
+                {
+                    verts.Add(Vector3.zero);
+                    uv0.Add(new Vector4(j / (float)segments, side, j / (float)segments, side));
+                    uv1.Add(new Vector4((s * across + j + 0.5f) / rows, (float)N(strand["born"], 0), (float)N(strand["life"], 1), period));
+                }
+                if (j == segments) continue;
+                int b = start + j * 2;
+                tris.AddRange(new[] { b, b + 1, b + 2, b + 2, b + 1, b + 3 });
+            }
+        }
+
+        string dir = specFolder + "/Tendrils";
+        Directory.CreateDirectory(dir);
+        AssetDatabase.Refresh();
+        var mesh = new Mesh();
+        mesh.SetVertices(verts);
+        mesh.SetUVs(0, uv0);
+        mesh.SetUVs(1, uv1);
+        mesh.normals = new Vector3[verts.Count];
+        mesh.tangents = new Vector4[verts.Count];
+        mesh.SetTriangles(tris, 0);
+        mesh.bounds = new Bounds(Vector3.zero, Vector3.one * 40f);
+        AssetDatabase.CreateAsset(mesh, AssetDatabase.GenerateUniqueAssetPath(dir + "/" + name + "_Mesh.asset"));
+        var mat = new Material(source);
+        mat.shader = shader;
+        mat.SetTexture("_TendrilPos", TendrilTexture(pos, ages, rows, dir + "/" + name + "_Pos.asset"));
+        mat.SetTexture("_TendrilColor", TendrilTexture(col, ages, rows, dir + "/" + name + "_Color.asset"));
+        mat.SetTexture("_TendrilDP0", TendrilTexture(dp0, ages, rows, dir + "/" + name + "_DP0.asset"));
+        mat.SetTexture("_TendrilDP1", TendrilTexture(dp1, ages, rows, dir + "/" + name + "_DP1.asset"));
+        mat.SetVector("_TendrilSize", new Vector4(ages, rows, 1f / segments, 0f));
+        if (mat.HasProperty("_Cull")) mat.SetFloat("_Cull", 0f);
+        AssetDatabase.CreateAsset(mat, AssetDatabase.GenerateUniqueAssetPath(dir + "/" + name + ".mat"));
+
+        var child = new GameObject(name + "_Tendrils");
+        child.transform.SetParent(ps.transform, false);
+        child.AddComponent<MeshFilter>().sharedMesh = mesh;
+        var mr = child.AddComponent<MeshRenderer>();
+        mr.sharedMaterial = mat;
+        mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        mr.receiveShadows = false;
+        pr.renderMode = ParticleSystemRenderMode.None;
+        log.Add("APPROX " + name + ": " + strands.Count + " ribbon(s) built as smooth tendril meshes animated by their shader (no scripts), looping every " + period + " s; the curve between Unreal's points is a Catmull-Rom spline");
+        return true;
+    }
+
+    static Texture2D TendrilTexture(Color[] pixels, int width, int height, string path)
+    {
+        var tex = new Texture2D(width, height, TextureFormat.RGBAFloat, false, true);
+        tex.filterMode = FilterMode.Bilinear;
+        tex.wrapMode = TextureWrapMode.Clamp;
+        tex.SetPixels(pixels);
+        tex.Apply(false, false);
+        AssetDatabase.CreateAsset(tex, AssetDatabase.GenerateUniqueAssetPath(path));
+        return tex;
+    }
+
+    static Shader TendrilShader(Shader source)
+    {
+        string from = AssetDatabase.GetAssetPath(source);
+        if (string.IsNullOrEmpty(from) || !File.Exists(from)) return null;
+        string text = File.ReadAllText(from);
+        var head = new System.Text.RegularExpressions.Regex("Shader\\s+\"([^\"]+)\"");
+        var vert = new System.Text.RegularExpressions.Regex("void vert\\(inout appdata_full v, out Input o\\)\\s*\\{\\s*UNITY_INITIALIZE_OUTPUT\\(Input, o\\);.*?\\n        \\}", System.Text.RegularExpressions.RegexOptions.Singleline);
+        if (!head.IsMatch(text) || !vert.IsMatch(text)) return null;
+        string body = @"sampler2D _TendrilPos, _TendrilColor, _TendrilDP0, _TendrilDP1;
+        float4 _TendrilSize;
+
+        float4 TendrilRead(sampler2D tex, float age, float row)
+        {
+            return tex2Dlod(tex, float4((age * (_TendrilSize.x - 1.0) + 0.5) / _TendrilSize.x, row, 0.0, 0.0));
+        }
+
+        void vert(inout appdata_full v, out Input o)
+        {
+            UNITY_INITIALIZE_OUTPUT(Input, o);
+            float row = v.texcoord1.x;
+            float period = max(v.texcoord1.w, 0.001);
+            float since = frac((_Time.y - v.texcoord1.y) / period) * period;
+            float age = since / max(v.texcoord1.z, 0.001);
+            float alive = step(age, 1.0);
+            age = saturate(age);
+            float4 here = TendrilRead(_TendrilPos, age, row);
+            float along = v.texcoord.x;
+            float next = along < 0.999 ? 1.0 : -1.0;
+            float3 other = TendrilRead(_TendrilPos, age, row + next / _TendrilSize.y).xyz;
+            float3 tangent = (other - here.xyz) * next;
+            float3 side = cross(tangent, ObjSpaceViewDir(float4(here.xyz, 1.0)));
+            side /= max(length(side), 0.000001);
+            v.vertex.xyz = here.xyz + side * (v.texcoord.y - 0.5) * here.w * alive;
+            v.normal = normalize(ObjSpaceViewDir(float4(here.xyz, 1.0)));
+            v.tangent = float4(normalize(tangent + 0.000001), 1.0);
+            o.tc01 = float4(v.texcoord.xy, v.texcoord.zw);
+            o.pcol = TendrilRead(_TendrilColor, age, row) * alive;
+            o.pdp = TendrilRead(_TendrilDP0, age, row);
+            o.pdp2 = TendrilRead(_TendrilDP1, age, row);
+            o.objPos = v.vertex.xyz;
+        }";
+        text = vert.Replace(text, m => body, 1);
+        text = System.Text.RegularExpressions.Regex.Replace(text, "PorterBaked0\\(PorterDP4\\([^)]*\\), IN\\.pdp\\)", "IN.pdp");
+        text = System.Text.RegularExpressions.Regex.Replace(text, "PorterBaked1\\(PorterDP4\\([^)]*\\), IN\\.pdp\\)", "IN.pdp2");
+        text = text.Replace("lerp(IN.color, IN.pcol, _PorterParticleStreams)", "IN.pcol");
+        text = head.Replace(text, m => "Shader \"" + m.Groups[1].Value + "_Tendril\"", 1);
+        string to = from.Substring(0, from.Length - ".shader".Length) + "_Tendril.shader";
+        File.WriteAllText(to, text);
+        AssetDatabase.ImportAsset(to, ImportAssetOptions.ForceSynchronousImport);
+        return AssetDatabase.LoadAssetAtPath<Shader>(to);
+    }
+
+    static void FaceFlatMesh(ParticleSystem ps, ParticleSystemRenderer pr, string name)
+    {
+        if (pr.alignment != ParticleSystemRenderSpace.Facing && pr.alignment != ParticleSystemRenderSpace.View) return;
+        if (pr.mesh == null) return;
+        var size = pr.mesh.bounds.size;
+        if (size.y > 0.05f * Mathf.Max(size.x, size.z)) return;
+        var main = ps.main;
+        main.startRotation3D = true;
+        main.startRotationX = Mathf.PI * 0.5f;
+        main.startRotationY = 0f;
+        main.startRotationZ = 0f;
+        log.Add("APPROX " + name + ": the flat mesh is stood up to face the camera");
+    }
+
+    static void BuildRadialBirth(ParticleSystem ps, Dictionary<string, object> mod, string name)
+    {
+        if (!mod.ContainsKey("radialBirth") || mod["radialBirth"] == null) return;
+        var d = D(mod["radialBirth"]);
+        var radius = L(d["radius"]);
+        var speed = L(d["speed"]);
+        float inner = (float)N(radius[0], 0) * CmToM, outer = (float)N(radius[1], 0) * CmToM;
+        var shape = ps.shape;
+        shape.enabled = true;
+        shape.shapeType = ParticleSystemShapeType.Sphere;
+        shape.position = Vector3.zero;
+        shape.rotation = Vector3.zero;
+        shape.scale = Vector3.one;
+        shape.radius = outer;
+        shape.radiusThickness = outer > 0f ? Mathf.Clamp01((outer - inner) / outer) : 1f;
+        var velocity = ps.velocityOverLifetime;
+        velocity.enabled = false;
+        var main = ps.main;
+        main.startSpeed = new ParticleSystem.MinMaxCurve((float)N(speed[0], 0) * CmToM, (float)N(speed[1], 0) * CmToM);
     }
 
     static float DragOf(Dictionary<string, object> mod)
