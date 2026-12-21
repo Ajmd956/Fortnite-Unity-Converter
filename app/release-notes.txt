@@ -1,4 +1,5 @@
 ## Version 3
+- Switching between Files and UEFN Files now plays the same page entrance as the other tabs
 - UEFN models: an uncooked static mesh now opens. Its geometry is read from the editor mesh description (positions, normals, UVs, triangles and material slots), so the Model Viewer, the Files tab icon and glb export show the mesh. Skeletal meshes, collision and extra UV channels are not read yet
 - UEFN sound cues: a file named "..._Cue" (or one that holds a wave-player node) is now listed as a Sound Cue, with the cue icon, and opens in the Sound Cue viewer like on the Files tab, instead of being treated as a sound wave
 - UEFN sounds: waves that declare format tag 65535 (plain 16-bit audio) are now rewritten with a correct header, so they play

@@ -2629,6 +2629,7 @@ async function showConverterSub(which) {
 document.querySelectorAll('.cv-tab').forEach(t => t.onclick = () => showConverterSub(t.dataset.cv))
 
 const PRESENCE_TEXT = { home: 'On Home', howto: 'Reading How to Use', updates: 'Reading News & Updates', files: 'Browsing Files', uefn: 'Browsing UEFN Files', converter: 'Converting shaders', shaders: 'Looking at My Shaders', check: 'Fixing shaders', chat: 'In Chat', export: 'Changing Converter Options', settings: 'In App Settings' }
+let lastNavTab = ''
 function showTab(name) {
   // The UEFN Files tab is the Files page itself, reading the UEFN folder instead of the game archives
   const navName = name
@@ -2636,12 +2637,18 @@ function showTab(name) {
   else if (name === 'files') fileSourceWant = 'game'
   else if (fileSourceNow !== 'game') { fileSourceWant = 'game'; switchFileSource() }
   const prev = $('wrap').dataset.tab
+  const navChanged = lastNavTab !== navName
+  lastNavTab = navName
   document.body.dataset.tab = name
   document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === navName))
   if (prev !== name) {
     const pages = Array.from(document.querySelectorAll('.page'))
     swapActive(pages, p => p.id === 'page-' + name, !transitionsOn())
     $('wrap').dataset.tab = name
+  } else if (name === 'files' && navChanged && transitionsOn()) {
+    // Files and UEFN Files share one page, so the page swap above does not run; replay its entrance
+    const fp = $('page-files')
+    fp.classList.remove('fade'); void fp.offsetWidth; fp.classList.add('fade')
   }
   // The shared Output window sits under Convert and Check; give it the same entrance as the page above it.
   const lb = document.querySelector('.logbox')
