@@ -481,6 +481,12 @@ public static partial class PorterPropBuilder
             col.color = new ParticleSystem.MinMaxGradient(g);
             if (maxScale > 1.001f) log.Add("APPROX " + name + ": colour scale up to " + maxScale.ToString("0.###") + " normalised to 1 (particle vertex colours are LDR)");
         }
+        if (tendrilParticle)
+        {
+            // the baked tendril playback does not match Niagara's ribbons yet: the emitter still converts (mesh, textures, material), but its object starts switched off
+            go.SetActive(false);
+            log.Add("APPROX " + name + ": tendril emitter kept in the prefab as a disabled object; it does not look like the Unreal ribbons yet, tick the object on to try it");
+        }
         if (e.ContainsKey("placeholder") && B(e["placeholder"], false))
         {
             // A GPU emitter's real simulation is not stored in the cook, so its stand-in is kept in the prefab but switched off.
@@ -1767,10 +1773,25 @@ public static partial class PorterPropBuilder
                 log.Add("APPROX " + name + ": each particle gets its own orientation from the range (roll, pitch, yaw) " + a.ToString("0.#") + " to " + b.ToString("0.#") + orderNote);
             }
         }
-        main.startSize3D = true;
-        main.startSizeX = SizeRange(negX, sizeLo.x, sizeHi.x);
-        main.startSizeY = SizeRange(negY, sizeLo.y, sizeHi.y);
-        main.startSizeZ = SizeRange(negZ, sizeLo.z, sizeHi.z);
+        bool sameLo = Mathf.Abs(sizeLo.x - sizeLo.y) <= 0.005f * Mathf.Max(sizeLo.x, 1e-4f) && Mathf.Abs(sizeLo.x - sizeLo.z) <= 0.005f * Mathf.Max(sizeLo.x, 1e-4f);
+        bool sameHi = Mathf.Abs(sizeHi.x - sizeHi.y) <= 0.005f * Mathf.Max(sizeHi.x, 1e-4f) && Mathf.Abs(sizeHi.x - sizeHi.z) <= 0.005f * Mathf.Max(sizeHi.x, 1e-4f);
+        if (!negX && !negY && !negZ && sizeHi.x - sizeLo.x > 1e-4f * Mathf.Max(sizeHi.x, 1f) && sameLo && sameHi)
+        {
+            // Unreal gives the particle one random scale on all three axes; Unity's separate-axis size would draw a different random number per axis and squash or stretch the mesh
+            main.startSize3D = false;
+            var uniform = SizeRange(false, sizeLo.x, sizeHi.x);
+            main.startSizeX = uniform;
+            main.startSizeY = uniform;
+            main.startSizeZ = uniform;
+            log.Add("APPLIED " + name + ": start size is one random number for all three axes (the range is the same on every axis), so the mesh keeps its proportions");
+        }
+        else
+        {
+            main.startSize3D = true;
+            main.startSizeX = SizeRange(negX, sizeLo.x, sizeHi.x);
+            main.startSizeY = SizeRange(negY, sizeLo.y, sizeHi.y);
+            main.startSizeZ = SizeRange(negZ, sizeLo.z, sizeHi.z);
+        }
         if (mod.ContainsKey("scaleMeshSize") && mod["scaleMeshSize"] != null)
         {
             var values = L(D(mod["scaleMeshSize"])["values"]);
