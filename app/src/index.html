@@ -987,7 +987,7 @@ body:not([data-tab="files"]) #uefnBrowseBar{display:none;}
     <button class="tab nav" data-tab="updates"><svg class="ni" viewBox="0 0 24 24" fill="currentColor"><path d="M20,11H4V8H20M20,15H13V13H20M20,19H13V17H20M11,19H4V13H11M20.33,4.67L18.67,3L17,4.67L15.33,3L13.67,4.67L12,3L10.33,4.67L8.67,3L7,4.67L5.33,3L3.67,4.67L2,3V19A2,2 0 0,0 4,21H20A2,2 0 0,0 22,19V3L20.33,4.67Z"/></svg><span>News &amp; Updates</span></button>
     <div class="sec gate">Export<span class="ld"><i></i><i></i><i></i></span></div>
     <button class="tab nav gate" data-tab="files"><svg class="ni" viewBox="0 0 24 24" fill="currentColor"><path d="M10,4H4C2.89,4 2,4.89 2,6V18A2,2 0 0,0 4,20H20A2,2 0 0,0 22,18V8C22,6.89 21.1,6 20,6H12L10,4Z"/></svg><span>Files</span></button>
-    <button class="tab nav" data-tab="uefn"><svg class="ni" viewBox="0 0 24 24" fill="currentColor"><path d="M19,20H4C2.89,20 2,19.1 2,18V6C2,4.89 2.89,4 4,4H10L12,6H19A2,2 0 0,1 21,8H21L4,8V18L6.14,10H23.21L20.93,18.5C20.7,19.37 19.92,20 19,20Z"/></svg><span>UEFN Files</span></button>
+    <button class="tab nav gate" data-tab="uefn"><svg class="ni" viewBox="0 0 24 24" fill="currentColor"><path d="M19,20H4C2.89,20 2,19.1 2,18V6C2,4.89 2.89,4 4,4H10L12,6H19A2,2 0 0,1 21,8H21L4,8V18L6.14,10H23.21L20.93,18.5C20.7,19.37 19.92,20 19,20Z"/></svg><span>UEFN Files</span></button>
     <div class="sec">Tools</div>
     <button class="tab nav" data-tab="converter"><svg class="ni" viewBox="0 0 24 24" fill="currentColor"><path d="M21,9L17,5V8H10V10H17V13M7,11L3,15L7,19V16H14V14H7V11Z"/></svg><span>Converter</span></button>
     <button class="tab nav" data-tab="shaders"><svg class="ni" viewBox="0 0 24 24" fill="currentColor"><path d="M13,9V3.5L18.5,9M6,2C4.89,2 4,2.89 4,4V20A2,2 0 0,0 6,22H18A2,2 0 0,0 20,20V8L14,2H6Z"/></svg><span>My Shaders</span></button>
@@ -2733,6 +2733,7 @@ function setApiBars(p) {
 
 // The Files loading screen is a real bar (like Fortnite Porting's): staged from the helper's status lines, or exact for a UEFN scan
 let ufBusy = false
+let ufAutoTried = false
 let fileLoadShown = 0
 let fileLoadTimer = 0
 let ufPct = 0
@@ -4717,6 +4718,11 @@ async function openFiles() {
   goDir(fileDir, { keep: true })
   if (fileSourceNow === 'uefn') {
     paintUefnEmpty()
+    const saved = $('uefnPath').value.trim()
+    if (!fileState.count && saved && !ufBusy && !ufAutoTried) {
+      ufAutoTried = true
+      ufScan(saved, false, true)
+    }
     return
   }
   if (!fileState.count && fileState.helper && fileState.archive && !fileBuilding && !filesAutoBuilt) {
@@ -5718,7 +5724,7 @@ async function ufBrowse() {
   const p = await window.api.uefnPick()
   if (p) { $('uefnPath').value = p; ufScan(p) }
 }
-async function ufScan(folder, fresh) {
+async function ufScan(folder, fresh, auto) {
   if (ufBusy) return
   const stay = fresh ? fileDir : ''
   ufBusy = true
@@ -5733,7 +5739,11 @@ async function ufScan(folder, fresh) {
   ufBusy = false
   fileBuilding = false
   paintFileLoad()
-  if (!res || !res.ok) { renderFileInfo(); paintUefnEmpty(); showNotice({ title: "Couldn't load the folder", body: (res && res.error) || 'The scan failed.', retry: () => ufScan(folder, fresh) }); return }
+  if (!res || !res.ok) {
+    renderFileInfo()
+    paintUefnEmpty()
+    if (auto) { $('uefnRecent').textContent = 'Your saved folder could not be opened. ' + ((res && res.error) || '') + ' Browse to pick it again, or press Load to retry.'; return }
+    showNotice({ title: "Couldn't load the folder", body: (res && res.error) || 'The scan failed.', retry: () => ufScan(folder, fresh) }); return }
   fileState = await window.api.filesInfo()
   renderFileInfo()
   paintUefnEmpty()
