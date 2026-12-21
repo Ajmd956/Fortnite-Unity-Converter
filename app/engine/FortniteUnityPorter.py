@@ -133,6 +133,64 @@ def linear_to_gamma(x):
 
 COLOR_WORDS = re.compile(r"colou?r|tint|emissive|emission|glow|albedo|diffuse", re.I)
 MOTION_WORDS = re.compile(r"speed|pann|scroll|velocity|rotat|spin|drift|flow", re.I)
+NONCOLOR_WORDS = re.compile(r"tile|tiling|uv|offset|pan|dir|position|pos$|_pos_|rotation|scale|size|center|centre|origin|axis|normal|range|amount|time|distort|bounds|extent|radius|channel|select|switch|param|setting|data|index|count|weight|strength|intensity|power|exponent|threshold|clip|frequency|amplitude|min$|max$|_min_|_max_", re.I)
+EXPOSE_COLOR_CONSTANTS = True
+COLOR_CONSTANT_MAX = 16.0
+
+
+def is_color_constant(rgb):
+    try:
+        r, g, b = (float(c) for c in rgb[:3])
+    except (TypeError, ValueError):
+        return False
+    if any(math.isnan(c) or math.isinf(c) or c < 0.0 or c > COLOR_CONSTANT_MAX for c in (r, g, b)):
+        return False
+    vals = sorted((r, g, b))
+    if vals[2] <= 0.0:
+        return False
+    if r == g == b and r in (0.0, 1.0):
+        return False
+    if vals[0] == 0.0 and vals[1] == 0.0 and vals[2] == 1.0:
+        return False
+    return True
+
+
+def is_color_param(name, rgba):
+    n = str(name)
+    if MOTION_WORDS.search(n) or NONCOLOR_WORDS.search(n):
+        return bool(COLOR_WORDS.search(n)) and not MOTION_WORDS.search(n)
+    if COLOR_WORDS.search(n):
+        return True
+    try:
+        vals = [float(c) for c in list(rgba)[:4]]
+    except (TypeError, ValueError):
+        return False
+    if any(c < -0.0001 or c > COLOR_CONSTANT_MAX for c in vals[:3]):
+        return False
+    if all(c in (0.0, 1.0) for c in vals) and sum(vals[:3]) <= 1.0:
+        return False
+    return True
+
+
+def color_name(r, g, b):
+    import colorsys
+    m = max(r, g, b)
+    if m <= 0.0:
+        return "Black"
+    h, s, v = colorsys.rgb_to_hsv(min(r / m, 1.0), min(g / m, 1.0), min(b / m, 1.0))
+    if s < 0.12:
+        base = "White" if m >= 0.9 else "Grey"
+    else:
+        deg = h * 360.0
+        base = ("Red" if deg < 15 or deg >= 345 else "Orange" if deg < 40 else "Yellow" if deg < 70 else "Green" if deg < 165
+                else "Cyan" if deg < 200 else "Blue" if deg < 255 else "Purple" if deg < 290 else "Magenta" if deg < 330 else "Pink")
+    if m < 0.08:
+        return "Very Dark " + base
+    if m < 0.3:
+        return "Dark " + base
+    if m > 1.5:
+        return "Bright " + base
+    return base
 
 
 def ident(s):
@@ -656,6 +714,7 @@ class Translator:
         self.node_counts = {}   # node type -> [evaluated for the pixel stage, evaluated for the vertex stage]
         self.fn_calls = {}      # material function name -> how many times it was called
         self.local_reads = {}   # stage -> how many times a local-space position was read there
+        self.color_consts = 0   # colour constants exposed as editable Color properties
 
     @property
     def body(self):
@@ -683,10 +742,12 @@ class Translator:
         self.props.setdefault(pname, {"kind": "float", "default": float(default), "label": str(name)})
         return V(pname, 1)
 
-    def vector_prop(self, name, rgba, tag="_V_"):
+    def vector_prop(self, name, rgba, tag="_V_", force_color=False, label=None):
         rgba = [float(c) for c in list(rgba)[:4]] + [1.0] * (4 - len(list(rgba)[:4]))
         pname = re.sub(r"_+", "_", tag + ident(name))
-        color = tag == "_V_" and bool(COLOR_WORDS.search(str(name))) and not MOTION_WORDS.search(str(name))
+        color = force_color or (tag == "_V_" and is_color_param(name, rgba))
+        if label is not None:
+            name = label
         self.props.setdefault(pname, {"kind": "vector", "default": rgba, "label": str(name), "color": color})
         return V(pname, 4)
 
@@ -1471,9 +1532,25 @@ class Translator:
             return C((p.get("R", 0.0), p.get("G", 0.0)), 2)
         if t in ("Constant3Vector", "Constant4Vector"):
             c = p.get("Constant", {})
+            rgb = (c.get("R", 0.0), c.get("G", 0.0), c.get("B", 0.0))
+            if EXPOSE_COLOR_CONSTANTS and is_color_constant(rgb):
+                key = g.name.split("~")[-1] + "_" + str(x.get("Name"))
+                pname = re.sub(r"_+", "_", "_K_" + ident(key))
+                if pname not in self.props:
+                    self.color_consts += 1
+                    desc = str(p.get("Desc") or "").strip()
+                    word = desc if desc else color_name(*[float(v) for v in rgb])
+                    label = "Color %02d %s" % (self.color_consts, word)
+                else:
+                    label = None
+                alpha = float(c.get("A", 1.0)) if t == "Constant4Vector" else 1.0
+                vp = self.vector_prop(key, list(rgb) + [alpha], "_K_", True, label)
+                if t == "Constant4Vector":
+                    return vp
+                return self.tmp("%s.rgb" % vp.e, 3)
             if t == "Constant4Vector":
                 return C((c.get("R", 0.0), c.get("G", 0.0), c.get("B", 0.0), c.get("A", 0.0)), 4)
-            return C((c.get("R", 0.0), c.get("G", 0.0), c.get("B", 0.0)), 3)
+            return C(rgb, 3)
         if t == "ScalarParameter":
             name = p.get("ParameterName")
             if name in (self.entry.get("scalars") or {}):
@@ -2452,7 +2529,9 @@ VIEW_HELPERS = """
 float4x4 ViewWorldToClipUE()
 {
     float4x4 w = float4x4(0.01, 0.0, 0.0, 0.0, 0.0, 0.0, 0.01, 0.0, 0.0, 0.01, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0);
-    return transpose(mul(UNITY_MATRIX_VP, w) * 100.0);
+    float4x4 m = mul(UNITY_MATRIX_VP, w) * 100.0;
+    m[1] *= _ProjectionParams.x;
+    return transpose(m);
 }
 
 float4x4 ViewWorldToViewUE()
@@ -3189,7 +3268,14 @@ def build(src, entry, name, graph_path, blend=None, two_sided=None):
     hard = {k: v for k, v in tr.props.items() if is_hardcoded(k, v["label"])}
     for k, v in hard.items():
         v["hidden"] = True
-    for title, items in group_props({k: v for k, v in tr.props.items() if k not in hard}):
+    shown_props = {k: v for k, v in tr.props.items() if k not in hard}
+    colour_consts = {k: v for k, v in shown_props.items() if k.startswith("_K_")}
+    groups_out = ([("Colors", sorted(colour_consts.items(), key=lambda kv: kv[1]["label"].lower()))] if colour_consts else []) + \
+        group_props({k: v for k, v in shown_props.items() if k not in colour_consts})
+    if colour_consts:
+        tr.notes.append("colors: %d fixed colors in the Unreal graph are now editable under Colors in the inspector: %s" % (
+            len(colour_consts), "; ".join(v["label"] for v in sorted(colour_consts.values(), key=lambda v: v["label"].lower()))))
+    for title, items in groups_out:
         o.append("        [Header(%s)]" % title)
         for k, v in items:
             label = nice_label(v["label"]).replace('"', "'")

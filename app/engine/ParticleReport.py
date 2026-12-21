@@ -134,7 +134,7 @@ def compare_emitter(summary, spec, peak_of):
 
     rows.extend(motion_rows(summary, spec))
 
-    unreal_r = len(summary.get("renderers") or [])
+    unreal_r = len([r_ for r_ in (summary.get("renderers") or []) if r_.get("enabled", True)])
     unity_r = len(spec.get("renderers") or [])
     if unreal_r:
         ok = unreal_r == unity_r
