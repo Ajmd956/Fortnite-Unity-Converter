@@ -211,6 +211,17 @@ static class LooseFolder
         }
         tries.Add(stem);
         tries.Add(clean);
+        // The reference may carry another project's name (/Zenergy_Royale/ZenergyPorts/...). Drop leading folders until
+        // exactly one file in the loose folder ends with what is left; two folders must remain so a bare name never matches.
+        var parts = stem.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        for (var skip = 1; skip <= parts.Length - 3; skip++)
+        {
+            var tail = "/" + string.Join('/', parts.Skip(skip));
+            var hits = PlainKeys.Where(k => k.EndsWith(tail + ".uasset", StringComparison.OrdinalIgnoreCase) || k.EndsWith(tail + ".umap", StringComparison.OrdinalIgnoreCase)).Take(2).ToList();
+            if (hits.Count == 0) continue;
+            if (hits.Count == 1) tries.Add(hits[0][..hits[0].LastIndexOf('.')]);
+            break;
+        }
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var t in tries)
             if (seen.Add(t)) found.Add(t);

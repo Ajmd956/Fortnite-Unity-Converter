@@ -422,7 +422,7 @@ function run(dir, question, notBefore, memory) {
   let fixLog = ''
   const logFile = got.file.replace(/\.particlereport\.json$/i, '.fixlog.txt')
   try { if (fs.statSync(logFile).mtimeMs >= fs.statSync(got.file).mtimeMs - 2000) fixLog = fs.readFileSync(logFile, 'utf8') } catch (e) {}
-  const said = question ? converse(got.report, question, memory, fixLog) : null
+  const said = question ? require('./helper-brain').converse(got.report, question, memory, fixLog, { dir: path.dirname(got.file), stamp: fs.statSync(got.file).mtimeMs }) : null
   return {
     ok: true, file, text: d.text, count: d.findings.length, answer: said ? said.text : '', memory: said ? said.memory : null,
     reportFile: got.file.replace(/\.json$/i, '.txt'), report: got.report, findings: d.findings, modified: fs.statSync(got.file).mtimeMs
