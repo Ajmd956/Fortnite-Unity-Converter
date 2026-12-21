@@ -5754,16 +5754,11 @@ async function ufScan(folder, fresh) {
   goDir(back)
   const headerNote = res.scan.version && res.scan.version.ue5 ? ', UE5 file version ' + res.scan.version.ue5 : ''
   const tableNote = (res.scan.textReadFiles || 0) > (res.scan.nameTableFiles || 0) ? ' — most files had no name table, so some may be filed under the wrong type' : ''
-  setStatus(res.scan.total + ' packages found' + (res.scan.redirectors ? ', ' + res.scan.redirectors + ' empty redirectors skipped' : '') + headerNote + tableNote)
+  const statusLine = res.scan.total + ' packages found' + (res.scan.redirectors ? ', ' + res.scan.redirectors + ' empty redirectors skipped' : '') + headerNote + tableNote
+  setStatus(statusLine)
+  // The list of missing references is saved to a file and counted in the status line. It no longer opens a pop-up
   const mi = res.missing
-  if (mi && (mi.unique.project || mi.unique.game)) {
-    showNotice({
-      title: 'Some files your folder refers to are missing',
-      body: 'Your files refer to ' + mi.unique.project + ' project file' + (mi.unique.project === 1 ? '' : 's') + ' that are not in the folder, ' + mi.unique.game + ' Fortnite game file' + (mi.unique.game === 1 ? '' : 's') + ' (they come from your Fortnite install). ' + ((mi.unique.engine || 0) + (mi.unique.skipped || 0)) + ' more are Unreal Engine files or things with nothing to export, and are ignored. The full list is saved here:\n' + mi.file,
-      noRetry: true,
-      info: true
-    })
-  }
+  if (mi && (mi.unique.project || mi.unique.game)) setStatus(statusLine + ' — ' + mi.unique.project + ' referenced project file' + (mi.unique.project === 1 ? ' is' : 's are') + ' not in the folder (list saved in the app data folder)')
 }
 window.api.onUefnProgress(p => { if (ufBusy) { ufPct = p.total ? p.done * 100 / p.total : 0; fileBuildText = 'Scanning ' + p.done + ' of ' + p.total; paintFileLoad() } })
 </script>

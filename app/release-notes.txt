@@ -1,4 +1,6 @@
 ## Version 3
+- UEFN sound cues: a cue with the editor's default name ("NewSoundCue"), one named "New Cue", or an empty cue in an Audio or Sounds folder now opens in the Sound Cue viewer instead of the wave player
+- UEFN Files tab: the pop-up about missing referenced files is gone. The list is still saved, and the status line now says how many project files are missing
 - UEFN sounds: a 16-bit wave now exports sample-for-sample identical to the original WAV. UEFN stores the import scaled by 32768/32767, which made every loud sample one step off; that scale is now undone
 - UEFN textures: a source image with no stored pixel format is now read at full size instead of showing the 256 px thumbnail
 - UEFN models: exports now keep the further UV channels and painted vertex colors

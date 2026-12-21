@@ -147,8 +147,12 @@ function classify(name, rel, tokens) {
   for (const [pre, cls, cat] of PREFIX) if (base.startsWith(pre)) return { cls, cat, how: 'name' }
   // Attenuation settings ("..._Att") only say how a sound fades with distance. They hold no audio
   if (/_att(enuation)?$/.test(base)) return { cls: 'SoundAttenuation', cat: 'other', how: 'name' }
-  // UEFN names a cue "<Sound>_Cue". It has no audio of its own, so it belongs in the Sound Cue viewer, not the wave player
-  if (/_cue$/.test(base) || tokens.has('SoundNodeWavePlayer')) return { cls: 'SoundCue', cat: 'sound', how: 'name' }
+  // A cue has no audio of its own, so it belongs in the Sound Cue viewer, not the wave player. UEFN names one "<Sound>_Cue", but a
+  // new cue keeps the editor's default name ("NewSoundCue"), and people type "New Cue" too
+  if (/(^|[_\s-])cue$|soundcue$/.test(base) || tokens.has('SoundNodeWavePlayer')) return { cls: 'SoundCue', cat: 'sound', how: 'name' }
+  // An empty cue has no wave-player node and may sit in an Audio or Sounds folder, so its own class beats the folder it is in.
+  // A wave's name table never lists SoundCue, and a cue that plays waves is caught above
+  if (tokens.has('SoundCue') && !tokens.has('SoundWave')) return { cls: 'SoundCue', cat: 'sound', how: 'contents' }
   const parts = slash(rel).toLowerCase().split('/')
   parts.pop()
   for (let i = parts.length - 1; i >= 0; i--) {
