@@ -5,7 +5,7 @@ namespace FortnitePorting.MaterialPorter;
 // This file depends on nothing from the app, so it can be tested on its own.
 static class EditorPixels
 {
-    public static (int Width, int Height, byte[] Pixels, bool Bgra)? Read(byte[] raw, string format, int width, int height)
+    public static (int Width, int Height, byte[] Pixels, bool Bgra, bool Delta)? Read(byte[] raw, string format, int width, int height)
     {
         if (raw is null || raw.Length < 16) return null;
         var at = format.LastIndexOf("TSF_", StringComparison.OrdinalIgnoreCase);
@@ -35,8 +35,17 @@ static class EditorPixels
             else if (raw.Length == count || raw.Length == chain) kind = "G8";
             else if (raw.Length > count * 4) kind = "BGRA8";
         }
+        if (kind is "RGBA16" or "RGBA16F" or "RGBA32F" or "R16F" or "R32F" or "BGRE8")
+            return Wide(raw, kind, width, height);
         var size = kind == "G8" ? 1 : kind == "G16" ? 2 : kind is "BGRA8" or "RGBA8" ? 4 : 0;
         if (size == 0 || raw.Length < count * size) return null;
+        var delta = false;
+        // seen only on 1024 wide grey sources, so only those are undone
+        if (kind == "G8" && width == 1024 && UndoRowDeltas(raw, width, height) is { } plain)
+        {
+            raw = plain;
+            delta = true;
+        }
         var pixels = new byte[count * 4];
         if (size == 4) Buffer.BlockCopy(raw, 0, pixels, 0, pixels.Length);
         else
@@ -49,6 +58,55 @@ static class EditorPixels
                 pixels[i * 4 + 2] = g;
                 pixels[i * 4 + 3] = 255;
             }
-        return (width, height, pixels, kind == "BGRA8");
+        return (width, height, pixels, kind == "BGRA8", delta);
+    }
+
+    // Some sources store each row as its difference from the row above, starting over every 32 rows. Returns the rebuilt
+    // rows only when they are far smoother from row to row than the stored bytes, so ordinary pixels are left alone
+    static byte[]? UndoRowDeltas(byte[] raw, int width, int height)
+    {
+        var plain = raw.AsSpan(0, width * height).ToArray();
+        for (var y = 1; y < height; y++)
+            if (y % 32 != 0)
+                for (int i = y * width, end = i + width; i < end; i++) plain[i] += plain[i - width];
+        long stored = 0, rebuilt = 0;
+        for (var i = width; i < plain.Length; i++)
+        {
+            stored += Math.Abs(raw[i] - raw[i - width]);
+            rebuilt += Math.Abs(plain[i] - plain[i - width]);
+        }
+        return rebuilt * 3 < stored ? plain : null;
+    }
+
+    // The 16-bit, float and RGBE source formats, brought down to 8 bits per channel. Float values outside 0..1 are clipped
+    static (int Width, int Height, byte[] Pixels, bool Bgra, bool Delta)? Wide(byte[] raw, string kind, int width, int height)
+    {
+        var size = kind switch { "RGBA32F" => 16, "RGBA16" or "RGBA16F" => 8, "R16F" => 2, _ => 4 };
+        var count = (long)width * height;
+        if (raw.Length < count * size) return null;
+        var pixels = new byte[count * 4];
+        static byte Unit(float v) => float.IsNaN(v) ? (byte)0 : (byte)MathF.Round(Math.Clamp(v, 0f, 1f) * 255f);
+        for (var i = 0; i < count; i++)
+        {
+            var from = i * size;
+            var to = i * 4;
+            pixels[to + 3] = 255;
+            if (kind == "BGRE8")
+            {
+                var e = raw[from + 3];
+                var scale = e == 0 ? 0f : MathF.Pow(2f, e - 136);
+                for (var c = 0; c < 3; c++) pixels[to + c] = e == 0 ? (byte)0 : Unit((raw[from + 2 - c] + 0.5f) * scale);
+            }
+            else if (kind is "R16F" or "R32F")
+            {
+                var g = Unit(kind == "R16F" ? (float)BitConverter.ToHalf(raw, from) : BitConverter.ToSingle(raw, from));
+                pixels[to] = pixels[to + 1] = pixels[to + 2] = g;
+            }
+            else
+                for (var c = 0; c < 4; c++)
+                    pixels[to + c] = kind == "RGBA16" ? raw[from + c * 2 + 1]
+                        : Unit(kind == "RGBA16F" ? (float)BitConverter.ToHalf(raw, from + c * 2) : BitConverter.ToSingle(raw, from + c * 4));
+        }
+        return (width, height, pixels, false, false);
     }
 }

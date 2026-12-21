@@ -330,11 +330,27 @@ class Lazy:
 DP_VISIBLE_PREVIEW_DEFAULTS = True
 
 
+def name_refs(node):
+    """An uncooked package can give a wire its expression object and no ExpressionName: take the name from the object."""
+    if isinstance(node, list):
+        for v in node:
+            name_refs(v)
+    elif isinstance(node, dict):
+        target = node.get("Expression")
+        if node.get("ExpressionName") in (None, "None") and isinstance(target, dict):
+            obj = str(target.get("ObjectName", ""))
+            if obj.startswith("MaterialExpression"):
+                node["ExpressionName"] = inner(obj).split(":")[-1].split(".")[-1]
+        for v in node.values():
+            name_refs(v)
+
+
 class Graph:
     def __init__(self, path):
         self.path = path
         self.name = os.path.splitext(os.path.basename(path))[0]
         self.o = json.load(open(path, encoding="utf-8"))
+        name_refs(self.o)
         seen, self.dups = set(), set()
         for x in self.o:
             n = x.get("Name")
@@ -3091,6 +3107,15 @@ def build(src, entry, name, graph_path, blend=None, two_sided=None):
                 return pins[k]
         return None
 
+    if not any(linked(pins.get(k)) for k in list(PIN_ATTR) + ["MaterialAttributes"]):
+        own = (g.material_object() or {}).get("Properties") or {}
+        if any(linked(own.get(k)) for k in list(PIN_ATTR) + ["MaterialAttributes"]):
+            pins = own
+        else:
+            seen_pins = {k: v for k, v in pins.items() if isinstance(v, dict)}
+            tr.warn("NOT CONVERTED: no wire into the material's outputs was found, so this shader is a placeholder. Editor data %s, %d expression(s), pins: %s" % (
+                "found" if ed else "missing", sum(1 for x in g.o if str(x.get("Type", "")).startswith("MaterialExpression")),
+                json.dumps(seen_pins)[:600] or "none"))
     use_attrs = linked(pins.get("MaterialAttributes"))
     if use_attrs:
         root = tr.input(g, pins["MaterialAttributes"], {}, None)

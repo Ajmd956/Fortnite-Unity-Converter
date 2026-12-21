@@ -491,7 +491,7 @@ public sealed class MaterialService
     }
 
     /// <summary>Bumped when what a cached texture file holds changes.</summary>
-    const int TextureCacheVersion = 5;      // 5: uncooked textures with no stored format are read at full size
+    const int TextureCacheVersion = 6;      // 6: uncooked 16-bit, float and RGBE textures are read at full size
 
     /// <summary>
     /// Textures made here, not in the game (a LEGO figure's colour grids, an effect's exposed curve):
@@ -734,7 +734,11 @@ public sealed class MaterialService
     static CTexture ImageBytes(byte[] raw)
     {
         if (raw == null || raw.Length < 16) return null;
-        using var bitmap = SkiaSharp.SKBitmap.Decode(raw);
+        SkiaSharp.SKBitmap decoded;
+        // raw source pixels are not an image file, and Skia throws on them instead of returning null
+        try { decoded = SkiaSharp.SKBitmap.Decode(raw); }
+        catch (ArgumentNullException) { return null; }
+        using var bitmap = decoded;
         if (bitmap == null || bitmap.Width <= 0 || bitmap.Height <= 0) return null;
         using var rgba = new SkiaSharp.SKBitmap(bitmap.Width, bitmap.Height, SkiaSharp.SKColorType.Rgba8888, SkiaSharp.SKAlphaType.Unpremul);
         using (var canvas = new SkiaSharp.SKCanvas(rgba))
@@ -753,6 +757,7 @@ public sealed class MaterialService
         var sx = 0;
         var sy = 0;
         var format = "";
+        var compression = "";
         try
         {
             var jo = Newtonsoft.Json.Linq.JObject.Parse(JsonConvert.SerializeObject(tex, new JsonSerializerSettings { ReferenceLoopHandling = ReferenceLoopHandling.Ignore }));
@@ -760,6 +765,7 @@ public sealed class MaterialService
             sx = source?["SizeX"]?.Value<int>() ?? 0;
             sy = source?["SizeY"]?.Value<int>() ?? 0;
             format = source?["Format"]?.ToString() ?? "";
+            compression = source?["CompressionFormat"]?.ToString() ?? "";
             if (sx <= 0 || sy <= 0)
             {
                 var imported = jo["Properties"]?["ImportedSize"];
@@ -768,9 +774,12 @@ public sealed class MaterialService
             }
         }
         catch { }
-        if (EditorPixels.Read(raw, format, sx, sy) is { } read)
+        if (EditorPixels.Read(raw, format, sx, sy) is { } read && (!compression.Contains("UEDELTA") || read.Delta))
+        {
+            LooseFolder.Out("[uefn-texture] " + tex.Name + ": read " + read.Width + "x" + read.Height + " from " + raw.Length + " bytes, source size " + sx + "x" + sy + ", format '" + format + "', compression '" + compression + "'" + (read.Delta ? ", row differences undone" : ""));
             return new CTexture(read.Width, read.Height, read.Bgra ? EPixelFormat.PF_B8G8R8A8 : EPixelFormat.PF_R8G8B8A8, read.Pixels);
-        LooseFolder.Out("[uefn-texture] source says size " + sx + "x" + sy + ", format '" + format + "', " + raw.Length + " bytes: not readable");
+        }
+        LooseFolder.Out("[uefn-texture] source says size " + sx + "x" + sy + ", format '" + format + "', compression '" + compression + "', " + raw.Length + " bytes: not readable");
         return null;
     }
 

@@ -1,4 +1,7 @@
 ## Version 3
+- UEFN textures: raw source images are read at full size again instead of falling back to the 256 px thumbnail, including grey sources stored as row differences
+- UEFN textures: 16-bit color, float and RGBE source images are now read at full size (values outside 0 to 1 are clipped)
+- Materials: wires stored without an expression name are now followed, and a material with no wired output now says why instead of reporting no problems
 - UEFN sound cues: a cue with the editor's default name ("NewSoundCue"), one named "New Cue", or an empty cue in an Audio or Sounds folder now opens in the Sound Cue viewer instead of the wave player
 - UEFN Files tab: the pop-up about missing referenced files is gone. The list is still saved, and the status line now says how many project files are missing
 - UEFN sounds: a 16-bit wave now exports sample-for-sample identical to the original WAV. UEFN stores the import scaled by 32768/32767, which made every loud sample one step off; that scale is now undone
