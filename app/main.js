@@ -1886,7 +1886,7 @@ ipcMain.handle('engine:convert', async (_e, payload) => {
   const lost = made.filter(r => r.missing && r.missing.length)
   for (const r of lost) send('engine:log', '\n' + r.name + ': ' + r.missing.length + ' material' + (r.missing.length === 1 ? '' : 's') + ' not converted (' + r.missing.join(', ') + '). Those parts draw with the fallback shader in Unity.\n')
   send('engine:log', '\nfinished: ' + converted + ' of ' + attempted + ' converted\n')
-  if (made.length) mirrorToUnity(made, conversionsDir, 'Shaders')
+  if (made.length && payload && payload.toUnity) mirrorToUnity(made, conversionsDir, 'Shaders')
   if (made.length) send('convert:done', { shaders: made, total: attempted })
   if (!made.length && !stopped) {
     const notice = noticeFor(kinds)
@@ -2425,7 +2425,7 @@ async function runPropQueue(paths, payload, flag, outDir, rootName) {
   }
   busy = false
   send('engine:state', { running: false, label: '' })
-  if (made.length) mirrorToUnity(made, outDir, rootName === 'Particle Conversions' ? 'Particles' : 'Blueprints')
+  if (made.length && payload && payload.toUnity) mirrorToUnity(made, outDir, rootName === 'Particle Conversions' ? 'Particles' : 'Blueprints')
   if (made.length) send('convert:done', { shaders: made, total: queue.length, built: builtAll })
   send('engine:log', '\nfinished: ' + converted + ' of ' + queue.length + ' converted\n' + (converted ? (builtAll ? 'The prefab is built. Copy the ' + rootName + ' folder into your Unity project\'s Assets.\n' : (rootName === 'Particle Conversions' ? 'The prefab was not built, see the messages above. No scripts were added to the ' + rootName + ' folder.\n' : 'Copy the ' + rootName + ' folder into your Unity project\'s Assets. Unity builds the prefab by itself.\n')) : ''))
   if (!converted && !stopped) {

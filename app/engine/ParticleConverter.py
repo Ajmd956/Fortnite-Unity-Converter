@@ -224,7 +224,7 @@ def diagnose(path, loader, system, summaries, skipped, emitters, seconds):
         for at, snap in sorted((rec.snapshots if rec is not None else {}).items()):
             sprite = em["sizeUnit"] == "cm"
             box = "" if snap["box"] is None else ", spread %.2f x %.2f x %.2f m (x, up, y)" % (snap["box"][0] / 100, snap["box"][2] / 100, snap["box"][1] / 100)
-            size = "" if snap["size"] is None else ", mean size " + " x ".join("%.3g" % (v / 100 if sprite else v) for v in snap["size"]) + (" m" if sprite else " (mesh scale)")
+            size = "" if snap["size"] is None else ", mean size " + " x ".join("%.3g" % (v / 100 if sprite else v) for v in snap["size"]) + (" m" if sprite else " (particle mesh scale, before each renderer's own mesh scale)")
             diag("COMPARE Unreal %s t=%ss: %d alive%s%s" % (n, at, snap["count"], box, size))
 
     for handle, version in getattr(system, "placeholders", []):
@@ -808,6 +808,10 @@ def scripted_emitter_spec(loader, system, em, seconds):
         mods["velocityType"] = "Linear"
     if "Position" in init:
         mods["position"] = span3(init["Position"])
+        fit = em.get("positionShape")
+        if fit and fit.get("kind") in ("sphere", "shell", "disc", "ring", "rect"):
+            mods["positionShape"] = fit
+            note("INFERRED", name + ": spawn positions form a " + {"sphere": "filled sphere", "shell": "sphere surface", "disc": "flat disc", "ring": "flat ring", "rect": "flat rectangle"}[fit["kind"]] + " (" + str(fit["n"]) + " births), so Unity uses that shape instead of a box")
         if em["local"] is False:
             note("INFERRED", name + ": world-space emitter, simulated in Unity world space")
     if "SpriteRotation" in init and sprite:
@@ -821,10 +825,10 @@ def scripted_emitter_spec(loader, system, em, seconds):
         mods["rotationFit"] = {"delta": motion["rotation"], "life": motion.get("life") or life_max}
     spin = motion.get("meshSpin")
     if spin and not sprite:
-        if "min" in spin or "delta" in spin:
+        if "min" in spin or "delta" in spin or "axes" in spin:
             mods["meshSpin"] = spin
         if spin.get("offAxis"):
-            note("MISSING", name + ": some mesh particles also tumble about a sideways axis in Unreal; only spin about the up axis is carried")
+            note("MISSING", name + ": mesh particles tumble on more than one axis; each axis gets its range of average turn rates, so the tumble is close but not identical")
         if spin.get("uneven"):
             note("MISSING", name + ": mesh spin changes speed but no particle lived out its life in the replay, so it is not carried")
     if motion.get("width"):
@@ -863,6 +867,13 @@ def scripted_emitter_spec(loader, system, em, seconds):
         if gap > 0.05:
             start_delay = round(gap, 3)
             note("INFERRED", name + ": first particle appears at " + str(round(first, 3)) + " s in Unreal, a start delay of " + str(start_delay) + " s is added so Unity's rate spawning lines up")
+        elif gap < -0.02:
+            # Unity's rate spawning makes its first particle one interval (1/rate) after it starts, but Unreal's came
+            # earlier, so every later particle would be one short. Spawn that first particle as a burst when
+            # Unreal did, then let the rate carry on from there (the rate already leaves the first particle out).
+            start_delay = round(first, 3)
+            spawn.append({"type": "Burst", "time": 0.0, "amount": {"min": 1, "max": 1}, "aligned": True})
+            note("INFERRED", name + ": first particle appears at " + str(round(first, 3)) + " s in Unreal, before one spawn interval (" + str(round(1.0 / rate, 3)) + " s) has passed, so Unity spawns it as a burst and the rate carries on from there")
     return {
         "name": name,
         **({"holdFrac": hold_frac} if hold_frac else {}),

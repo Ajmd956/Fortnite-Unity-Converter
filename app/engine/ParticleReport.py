@@ -59,6 +59,8 @@ def unity_spawn(spec):
         a = span(s.get("amount"))
         if r:
             rate += (r[0] + r[1]) / 2
+        if s.get("aligned"):
+            continue
         if a and str(s.get("type")) == "Burst":
             burst += (a[0] + a[1]) / 2
         elif a and not r:
@@ -257,7 +259,7 @@ def motion_rows(summary, spec):
         if not carried:
             why = "Unreal mesh particles spin, Unity's do not"
         elif spin.get("offAxis"):
-            why = "only spin about the up axis is carried, Unreal also tumbles about a sideways axis"
+            why = "tumbles on several axes; Unity uses each axis's average turn rate, so it is close but not identical"
         rows.append(row("mesh spin", "spins", "spins" if carried else None, ("approx" if why else "ok") if carried else "differs", why))
     return rows
 

@@ -145,6 +145,7 @@ class Recorder:
         self.layout = None      # the emitter's data layout
         self.snapshots = {}     # second: what was alive then, for the diagnostics
         self.window = None      # seconds of the replay that count as spawning time; what comes after is only the tail
+        self.last_size = None   # mean size of the live particles at the latest tick, for emitters whose particles have no Age or Lifetime
 
     def tick(self, e, t0):
         count = int(e.data.count)
@@ -167,6 +168,13 @@ class Recorder:
         for at in DIAG_TIMES:
             if abs(t0 + DT - at) < DT / 2:
                 self.snapshots[at] = snapshot(e, count, self.mesh_only)
+        if count:
+            seen = rows["SpriteSize"]
+            if seen is None or (self.mesh_only and rows["Scale"] is not None):
+                seen = rows["Scale"]
+            if seen is not None and seen.shape[0] >= 1:
+                mean = seen[:3, :count].mean(axis=1)
+                self.last_size = np.concatenate([mean, np.ones(3 - len(mean))])
         age, life = rows["Age"], rows["Lifetime"]
         if age is None or life is None or not count:
             return
@@ -534,6 +542,7 @@ def mesh_spin(book, life):
     which is not carried. None when nothing turns."""
     grid = np.linspace(0.0, 1.0, STREAM_POINTS)
     rates, curves_, off_axis, steady, turned = [], [], False, True, 0.0
+    axes = []  # each particle's mean turn rate about Unreal x, y, z (deg/s)
     for samples in book.values():
         samples = sorted(samples, key=lambda x: x[2])
         if len(samples) < 3 or len(samples[0][1]) < 4:
@@ -550,6 +559,11 @@ def mesh_spin(book, life):
         dw = w1 * w0 + x1 * x0 + y1 * y0 + z1 * z0
         sign = np.where(dw < 0, -1.0, 1.0)
         dx, dy, dz, dw = dx * sign, dy * sign, dz * sign, dw * sign
+        v = np.stack([dx, dy, dz], axis=1)
+        n = np.linalg.norm(v, axis=1)
+        step = v * (np.degrees(2.0 * np.arctan2(n, dw)) / np.maximum(n, 1e-12))[:, None]
+        if t[-1] > t[0]:
+            axes.append(step.sum(axis=0) / (t[-1] - t[0]))
         if float(np.degrees(2.0 * np.hypot(dx, dy)).sum()) > 2.0:
             off_axis = True
             continue
@@ -566,7 +580,10 @@ def mesh_spin(book, life):
         order = np.argsort(ages)
         if ages.max() >= 0.9:
             curves_.append(np.interp(grid, ages[order], yaw[order]))
-    out = {"offAxis": True} if off_axis else {}
+    if off_axis and axes:
+        a = np.array(axes)
+        return {"offAxis": True, "axes": {"min": [r4(x) for x in a.min(axis=0)], "max": [r4(x) for x in a.max(axis=0)]}}
+    out = {}
     if turned > 0.5:
         if steady:
             out.update({"min": r4(min(rates)), "max": r4(max(rates))})
@@ -724,6 +741,58 @@ def initial_ranges(r):
     return out
 
 
+MIN_SHAPE_POINTS = 20
+
+
+def fit_position_shape(r):
+    """Which spawn shape the born positions came from. The positions of every birth are scaled by the box that holds them
+    (per axis, so a squashed shape still reads as round), then the distance from the centre says what the cloud is: nearly
+    all inside distance 1 is round (a ball, or a shell when the inner points are missing), a good share outside it is a
+    box. A cloud flat in one axis is judged the same way in the other two (disc, ring or rectangle). Returns None when
+    there are too few births or nothing clearly better than a box."""
+    parts = r.initial.get("Position")
+    if not parts:
+        return None
+    pts = np.hstack(parts)
+    if pts.shape[0] < 3 or pts.shape[1] < MIN_SHAPE_POINTS:
+        return None
+    pts = pts[:3].T
+    lo, hi = pts.min(axis=0), pts.max(axis=0)
+    center, ext = (lo + hi) / 2.0, (hi - lo) / 2.0
+    big = float(ext.max())
+    if big < 1.0:
+        return {"kind": "point", "center": [r4(v) for v in center], "extent": [0.0, 0.0, 0.0], "n": int(len(pts))}
+    live = ext > 0.02 * big
+    q = np.zeros_like(pts)
+    q[:, live] = (pts[:, live] - center[live]) / ext[live]
+    dist = np.linalg.norm(q, axis=1)
+    dims = int(live.sum())
+    # points past this distance in the scaled box: almost none for a round shape, many for a box (corners). Fewer
+    # samples make the box estimate looser, so the limits are set from simulated shapes (see the tests in the docs).
+    reach = 1.2 if dims == 3 else 1.1
+    outside = float((dist > reach).mean())
+    inner = float(np.percentile(dist, 5))
+    median = float(np.median(dist))
+    out = {"center": [r4(v) for v in center], "extent": [r4(v) for v in ext], "n": int(len(pts)), "inner": r4(min(max(inner, 0.0), 1.0))}
+    if dims == 3:
+        if outside <= 0.08:
+            out["kind"] = "shell" if inner > 0.8 else "sphere"
+        else:
+            return None
+    elif dims == 2:
+        out["thin"] = "xyz"[int(np.argmin(ext))]
+        if outside <= 0.05:
+            out["kind"] = "ring" if inner > 0.8 else "disc"
+        elif outside >= 0.12 or float((np.abs(q[:, live]) > 0.8).all(axis=1).mean()) >= 0.02:
+            out["kind"] = "rect"       # points sit in the corners, which a disc or ring never reaches
+        else:
+            return None
+    else:
+        return None
+    out["median"] = r4(median)
+    return out
+
+
 def summarize(system, e, r, required, approximate):
     bursts, period, rate = split_births(r.births)
     color, size, start = curves(r)
@@ -744,11 +813,12 @@ def summarize(system, e, r, required, approximate):
         "lifetimeMax": r4(life.max()) if life is not None else 0.0,
         "colorCurve": color,
         "sizeCurve": size,
-        "startSize": start or {"x": 1.0, "y": 1.0, "z": 1.0},
+        "startSize": start or ({"x": r4(r.last_size[0]), "y": r4(r.last_size[1]), "z": r4(r.last_size[2])} if r.last_size is not None else {"x": 1.0, "y": 1.0, "z": 1.0}),
         "startSizeRange": None,
         "sizeSpread": None,
         "sizeUnit": "cm" if r.sprite else "scale",
         "initial": initial_ranges(r),
+        "positionShape": fit_position_shape(r),
         "streams": stream_curves(r),
         "motion": motion_fit(r) if MOTION_FIT else None,
         "incompleteStreams": list(getattr(r, "incomplete", [])),

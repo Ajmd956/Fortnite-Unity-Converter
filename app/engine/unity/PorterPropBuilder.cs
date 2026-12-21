@@ -656,6 +656,54 @@ public static partial class PorterPropBuilder
         }
     }
 
+    // The converter looked at where the replay's particles were born and found a round or flat shape (not a box).
+    static bool ApplyFittedShape(ParticleSystem.ShapeModule shape, Dictionary<string, object> mod, string name)
+    {
+        if (!mod.ContainsKey("positionShape") || mod["positionShape"] == null) return false;
+        var f = D(mod["positionShape"]);
+        if (f == null || !f.ContainsKey("kind") || !f.ContainsKey("center") || !f.ContainsKey("extent")) return false;
+        string kind = S(f["kind"]);
+        Vector3 c = V3(f["center"]), ext = V3(f["extent"]);
+        ext = new Vector3(Mathf.Abs(ext.x), Mathf.Abs(ext.y), Mathf.Abs(ext.z));
+        float inner = Mathf.Clamp01((float)N(f.ContainsKey("inner") ? f["inner"] : null, 0));
+        float thick = (kind == "shell" || kind == "ring") ? Mathf.Clamp01(1f - inner) : 1f;
+        shape.rotation = Vector3.zero;
+        shape.position = P(c) * CmToM;
+        if (kind == "sphere" || kind == "shell")
+        {
+            float rad = Mathf.Max(0.01f, Mathf.Max(ext.x, Mathf.Max(ext.y, ext.z)));
+            shape.shapeType = ParticleSystemShapeType.Sphere;
+            shape.radius = rad * CmToM;
+            shape.radiusThickness = thick;
+            Vector3 u = P(ext) / rad;
+            shape.scale = new Vector3(Mathf.Max(u.x, 0.001f), Mathf.Max(u.y, 0.001f), Mathf.Max(u.z, 0.001f));
+            log.Add("SHAPE " + name + ": Unity Sphere (" + (kind == "shell" ? "surface" : "filled") + "), radius " + (rad * CmToM).ToString("0.###") + " m, scale " + shape.scale.ToString("0.###") + ", fitted to where the replay's particles were born");
+            return true;
+        }
+        if (kind != "disc" && kind != "ring" && kind != "rect") return false;
+        string thin = f.ContainsKey("thin") ? S(f["thin"]) : "z";
+        float a, b;      // the two in-plane extents, in the shape's own x and y
+        if (thin == "x") { a = ext.y; b = ext.z; shape.rotation = new Vector3(0f, 90f, 0f); }
+        else if (thin == "y") { a = ext.x; b = ext.z; }
+        else { a = ext.x; b = ext.y; shape.rotation = new Vector3(-90f, 0f, 0f); }
+        float r = Mathf.Max(0.01f, Mathf.Max(a, b));
+        if (kind == "rect")
+        {
+            shape.shapeType = ParticleSystemShapeType.Rectangle;
+            shape.scale = new Vector3(Mathf.Max(a * 2f * CmToM, 0.001f), Mathf.Max(b * 2f * CmToM, 0.001f), 1f);
+        }
+        else
+        {
+            shape.shapeType = ParticleSystemShapeType.Circle;
+            shape.radius = r * CmToM;
+            shape.radiusThickness = thick;
+            shape.arc = 360f;
+            shape.scale = new Vector3(Mathf.Max(a / r, 0.001f), Mathf.Max(b / r, 0.001f), 1f);
+        }
+        log.Add("SHAPE " + name + ": Unity " + shape.shapeType + " (flat across " + (thin == "x" ? "y,z" : thin == "y" ? "x,z" : "x,y") + "), " + a.ToString("0.#") + " x " + b.ToString("0.#") + " cm, fitted to where the replay's particles were born");
+        return true;
+    }
+
     static void ApplyBox(ParticleSystem.ShapeModule shape, Vector3 lo, Vector3 hi)
     {
         Vector3 c = P((lo + hi) * 0.5f) * CmToM;
@@ -788,6 +836,7 @@ public static partial class PorterPropBuilder
                 hi = Vector3.Max(hi, rHi);
             }
             shape.enabled = true;
+            if (ApplyFittedShape(shape, mod, name)) return;
             ApplyBox(shape, lo, hi);
             log.Add("SHAPE " + name + ": Unity Box scale " + shape.scale.ToString("0.###") + " m at " + shape.position.ToString("0.###") + " m from the spawn spread " + Cm3(lo) + " to " + Cm3(hi) + " cm");
         }
@@ -1031,7 +1080,21 @@ public static partial class PorterPropBuilder
         var rol = ps.rotationOverLifetime;
         rol.enabled = true;
         rol.separateAxes = true;
-        if (sp.ContainsKey("delta"))
+        if (sp.ContainsKey("axes"))
+        {
+            // Unreal (x, y, z) is Unity (x, z, y), and swapping two axes reverses every turn
+            var ax = D(sp["axes"]);
+            var lo = L(ax["min"]);
+            var hi = L(ax["max"]);
+            var curve = new ParticleSystem.MinMaxCurve[3];
+            for (int i = 0; i < 3; i++)
+                curve[i] = new ParticleSystem.MinMaxCurve(-(float)N(hi[i], 0) * Mathf.Deg2Rad, -(float)N(lo[i], 0) * Mathf.Deg2Rad);
+            rol.x = curve[0];
+            rol.y = curve[2];
+            rol.z = curve[1];
+            log.Add("APPROX " + name + ": mesh tumble on all three axes, from the replay's average turn rates");
+        }
+        else if (sp.ContainsKey("delta"))
         {
             var delta = L(sp["delta"]);
             int n = delta.Count;

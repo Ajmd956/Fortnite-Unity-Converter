@@ -1278,6 +1278,9 @@ body:not([data-tab="files"]) #uefnBrowseBar{display:none;}
         <div class="sec-head">Updates</div>
         <div class="row-card"><div class="rc-text"><div class="rc-title">Check for Updates</div><div class="rc-desc">Checks for a new version when the app starts and every few hours.</div></div><div class="rc-ctl"><label class="tgl"><input type="checkbox" id="setCheckUpd"><span class="trk"></span><span class="lbl" data-for="setCheckUpd">Off</span></label></div></div>
         <div class="row-card"><div class="rc-text"><div class="rc-title">Version</div><div class="rc-desc"><span id="updVersion">Fortnite Unity Converter</span></div></div><div class="rc-ctl"><button class="btn sm" id="wnBtn">What's new</button><button class="btn sm" id="updCheckBtn">Check now</button></div></div>
+        <div class="sec-head">Unity</div>
+        <div class="row-card"><div class="rc-text"><div class="rc-title">Unity Editor</div><div class="rc-desc">Path to Unity.exe. Empty means auto-detect</div></div><div class="rc-ctl"><input type="text" id="setUnity" spellcheck="false" placeholder="Auto-detect"><button class="btn sm ico" id="browseUnity" aria-label="Browse"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M10,4H4C2.89,4 2,4.89 2,6V18A2,2 0 0,0 4,20H20A2,2 0 0,0 22,18V8C22,6.89 21.1,6 20,6H12L10,4Z"/></svg></button></div></div>
+        <div class="row-card"><div class="rc-text"><div class="rc-title">Unity Project</div><div class="rc-desc">Your Unity project folder. Export to Unity saves into Assets/Fortnite Unity Converter there</div></div><div class="rc-ctl"><input type="text" id="setUnityProject" spellcheck="false" placeholder="Not set"><button class="btn sm ico" id="browseUnityProject" aria-label="Browse"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M10,4H4C2.89,4 2,4.89 2,6V18A2,2 0 0,0 4,20H20A2,2 0 0,0 22,18V8C22,6.89 21.1,6 20,6H12L10,4Z"/></svg></button></div></div>
         <div class="sec-head">Advanced</div>
         <div class="row-card"><div class="rc-text"><div class="rc-title">Show Developer Settings</div><div class="rc-desc">Enables the developer settings tab.</div></div><div class="rc-ctl"><label class="tgl"><input type="checkbox" id="setDev"><span class="trk"></span><span class="lbl" data-for="setDev">Off</span></label></div></div>
         <div class="row-card"><div class="rc-text"><div class="rc-title">Enable Experimental Settings</div><div class="rc-desc">Shows features that are still being tested. They may change or break.</div></div><div class="rc-ctl"><label class="tgl"><input type="checkbox" id="setExperimental"><span class="trk"></span><span class="lbl" data-for="setExperimental">Off</span></label></div></div>
@@ -1343,9 +1346,6 @@ body:not([data-tab="files"]) #uefnBrowseBar{display:none;}
         <div class="row-card"><div class="rc-text"><div class="rc-title">API Address</div><div class="rc-desc">Where the API listens</div></div><div class="rc-ctl"><input type="text" id="setBridge" spellcheck="false" placeholder="http://localhost:24320"></div></div>
         <div class="sec-head">Startup</div>
         <div class="row-card"><div class="rc-text"><div class="rc-title">Start the API</div><div class="rc-desc">Start the built-in API in the background when this app opens.</div></div><div class="rc-ctl"><label class="tgl"><input type="checkbox" id="setAutoApi"><span class="trk"></span><span class="lbl" data-for="setAutoApi"></span></label></div></div>
-        <div class="sec-head">Unity</div>
-        <div class="row-card"><div class="rc-text"><div class="rc-title">Unity Editor</div><div class="rc-desc">Path to Unity.exe. Empty means auto-detect</div></div><div class="rc-ctl"><input type="text" id="setUnity" spellcheck="false" placeholder="Auto-detect"><button class="btn sm ico" id="browseUnity" aria-label="Browse"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M10,4H4C2.89,4 2,4.89 2,6V18A2,2 0 0,0 4,20H20A2,2 0 0,0 22,18V8C22,6.89 21.1,6 20,6H12L10,4Z"/></svg></button></div></div>
-        <div class="row-card"><div class="rc-text"><div class="rc-title">Unity Project</div><div class="rc-desc">Your Unity project folder. Export to Unity saves into Assets/Fortnite Unity Converter there</div></div><div class="rc-ctl"><input type="text" id="setUnityProject" spellcheck="false" placeholder="Not set"><button class="btn sm ico" id="browseUnityProject" aria-label="Browse"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M10,4H4C2.89,4 2,4.89 2,6V18A2,2 0 0,0 4,20H20A2,2 0 0,0 22,18V8C22,6.89 21.1,6 20,6H12L10,4Z"/></svg></button></div></div>
         <div class="sec-head">Locations</div>
         <div class="row-card"><div class="rc-text"><div class="rc-title">Shader Conversions Folder</div><div class="path-line" id="pathConversions"></div></div><div class="rc-ctl"><button class="btn sm ico" id="openConv2" title="Open folder"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M10,4H4C2.89,4 2,4.89 2,6V18A2,2 0 0,0 4,20H20A2,2 0 0,0 22,18V8C22,6.89 21.1,6 20,6H12L10,4Z"/></svg></button></div></div>
         <div class="row-card"><div class="rc-text"><div class="rc-title">Fixed Conversions Folder</div><div class="path-line" id="pathFixed"></div></div><div class="rc-ctl"><button class="btn sm ico" id="openFixed2" title="Open folder"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M10,4H4C2.89,4 2,4.89 2,6V18A2,2 0 0,0 4,20H20A2,2 0 0,0 22,18V8C22,6.89 21.1,6 20,6H12L10,4Z"/></svg></button></div></div>
@@ -2955,11 +2955,11 @@ const NEWS = [
   { tag: 'Account', date: 'Nov 10', title: 'Sign-in page and Rich Presence', sub: 'Matches Fortnite Porting\'s Account page.', body: 'After signing in with Discord, the browser now shows an Authentication Complete page and the app comes to the front. App Settings, Account has a Discord Rich Presence switch that shows what you are doing in the app on your Discord profile. It needs the Discord app open on your PC.' },
   { tag: 'Blueprint', title: 'Props, lights, sounds and particles', sub: 'Convert more than sky domes.', body: 'The Blueprint Converter now builds prefabs for props such as the Reboot Van: its meshes and materials, headlights, every sound cue with its volume, pitch, looping and distance falloff, and its Niagara particle systems as Unity particle systems. Sounds are exported as WAV files into the Blueprint folder. Copy Blueprint Conversions into your Unity project and Unity builds the prefab by itself. Sky domes work as before.' },
   { tag: 'Converter', title: 'One Converter tab', sub: 'Shader, Particle and Blueprint in one place.', body: 'The three converters now live in a single Converter tab. Pick Shader Converter, Particle Converter or Blueprint Converter with the buttons at the top. Sending files from the Files tab opens the right one for you.' },
-  { tag: 'Particles', title: 'Separate Particle Converter', sub: 'Its own engine, scripts and folder.', body: 'The Particle Converter now saves into Particle Conversions and builds its prefabs with its own Unity scripts, so it can sit in a project next to Blueprint Conversions. Colour and Dynamic Parameter curves that were coming out empty are read again, and emitters whose curves cannot be read now say so in the notes.\n\nThis needs the Unity Editor to be found (App Settings, Installation) to build the prefab for you. Without it, the prefab is built when you copy the folder into your project.' },
+  { tag: 'Particles', title: 'Separate Particle Converter', sub: 'Its own engine, scripts and folder.', body: 'The Particle Converter now saves into Particle Conversions and builds its prefabs with its own Unity scripts, so it can sit in a project next to Blueprint Conversions. Colour and Dynamic Parameter curves that were coming out empty are read again, and emitters whose curves cannot be read now say so in the notes.\n\nThis needs the Unity Editor to be found (App Settings, Application, Unity) to build the prefab for you. Without it, the prefab is built when you copy the folder into your project.' },
   { tag: 'Settings', title: 'Installation profiles', sub: 'Keep a profile for each Fortnite build.', body: 'App Settings, Installation now has profiles. Make one for the game you have installed and others for older builds, then pick the active one and press Reload. Each profile has its own archive folder, version, encryption keys, mappings file, game language and Nanite and bundle switches. Custom profiles can fetch the keys and mappings for a version for you. Right-click a profile to duplicate or delete it, and drag to reorder.\n\nLatest (On-Demand) is listed but not available yet; Reload tells you so.' },
   { tag: 'Updates', title: 'Updates inside the app', sub: 'Update without leaving the app.', body: 'When a new version is out, a popup shows what changed, how big it is and which version you have. The update downloads inside the app with a progress bar, is checked, and the app restarts into the new version. If a conversion is running you are warned first.' },
   { tag: 'Settings', title: 'Customizability', sub: 'Make the app look the way you like.', body: 'App Settings has a new Customizability tab. The theme and every colour moved there, and you can now change corner roundness, UI scale, text size, spacing and the font. Reset puts everything back to the theme\'s defaults.' },
-  { tag: 'Blueprint', title: 'Prefab built for you', sub: 'Unity builds it in the background.', body: 'When a Blueprint finishes converting, the app now opens Unity in the background with no window, builds the prefab in a separate project, and saves the prefab, its materials and their .meta files in the Blueprint Conversions folder. The finished popup appears after Unity is done, and the links to textures and shaders survive when you copy the folder into your project.\n\nThis needs the Unity Editor to be found (App Settings, Installation). Without it, the prefab is built when you copy the folder into your project, as before.' },
+  { tag: 'Blueprint', title: 'Prefab built for you', sub: 'Unity builds it in the background.', body: 'When a Blueprint finishes converting, the app now opens Unity in the background with no window, builds the prefab in a separate project, and saves the prefab, its materials and their .meta files in the Blueprint Conversions folder. The finished popup appears after Unity is done, and the links to textures and shaders survive when you copy the folder into your project.\n\nThis needs the Unity Editor to be found (App Settings, Application, Unity). Without it, the prefab is built when you copy the folder into your project, as before.' },
   { tag: 'Check Shaders', title: 'Fixed Conversions', sub: 'Fixes go to copies, not your originals.', body: 'Check Shaders no longer changes your shaders and no longer writes .bak files. Fixes are made on copies in the new Fixed Conversions folder inside Documents\\Fortnite Unity Converter, next to each shader\'s textures.\n\nWith Compile in Unity on, it compiles, fixes and compiles again until Unity reports no errors or no fix applies, and lists what it could not fix. It also fixes more kinds of errors: too many interpolators in unlit shaders, properties Unity does not know, duplicate declarations and loops Unity cannot unroll.' },
   { tag: 'Model Viewer', title: 'Meshes and textures', sub: 'Meshes open with their textures.', body: 'A mesh that used to fail with "Mesh has no LOD data" now opens. Meshes open with their diffuse, normal and specular textures for every material layer, and slots with no texture use default values.' }
 ]
@@ -3788,6 +3788,9 @@ $('clearMaterials').onclick = () => {
   $('materials').focus()
 }
 
+let unityExportPending = false
+function takeUnityFlag() { const f = unityExportPending; unityExportPending = false; return f }
+
 $('convertBtn').onclick = async () => {
   if (running) return
   const materials = $('materials').value.split('\n').map(s => s.trim()).filter(Boolean)
@@ -3795,7 +3798,7 @@ $('convertBtn').onclick = async () => {
     addLine('paste at least one material path first')
     return
   }
-  const res = await window.api.convert({ materials, name: $('shaderName').value.trim() })
+  const res = await window.api.convert({ materials, name: $('shaderName').value.trim(), toUnity: takeUnityFlag() })
   flushLog()
   if (!res.ok) addLine('could not start: ' + res.error)
 }
@@ -3820,7 +3823,7 @@ $('niagaraBtn').onclick = async () => {
     addLine('paste at least one Niagara system path first')
     return
   }
-  const res = await window.api.convertNiagara({ materials, name: $('niagaraName').value.trim() })
+  const res = await window.api.convertNiagara({ materials, name: $('niagaraName').value.trim(), toUnity: takeUnityFlag() })
   flushLog()
   if (!res.ok) addLine('could not start: ' + res.error)
 }
@@ -3840,7 +3843,7 @@ $('blueprintBtn').onclick = async () => {
     addLine('paste at least one Blueprint path first')
     return
   }
-  const res = await window.api.convertBlueprint({ paths, name: $('blueprintName').value.trim() })
+  const res = await window.api.convertBlueprint({ paths, name: $('blueprintName').value.trim(), toUnity: takeUnityFlag() })
   flushLog()
   if (!res.ok) addLine('could not start: ' + res.error)
 }
@@ -5320,7 +5323,7 @@ async function runExportSelected() {
       showNotice({ title: 'Pick your Unity project', body: 'Export to Unity saves into your Unity project. Set Unity Project under App Settings, Application, Files, then try again.', noRetry: true, info: true })
       return
     }
-    if (mats.length || routed.length) convertSelected(mats.concat(routed))
+    if (mats.length || routed.length) { unityExportPending = true; convertSelected(mats.concat(routed)) }
     if (plain.length) {
       exportCancelled = false
       setExportBusy(true)
