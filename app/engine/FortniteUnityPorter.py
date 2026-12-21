@@ -709,6 +709,9 @@ class Translator:
         self.lp_uv = None
         self.warn_calls = []    # every warn() call in order, repeats included, so a stage can be asked which warnings it raised
         self.node_stack = []    # (type, name, graph) of the nodes being evaluated right now
+        self.normal_hook = None
+        self.normal_world = None
+        self.normal_busy = False
         self.vorigin = {}       # generated variable name -> the node it was made for (log only)
         self.wpo_report = None
         self.node_counts = {}   # node type -> [evaluated for the pixel stage, evaluated for the vertex stage]
@@ -1377,6 +1380,16 @@ class Translator:
         self.uses.add("wnrm")
         if self.mode == "vs":
             return self.tmp("normalize(UnityObjectToWorldNormal(vnrm)).xzy", 3)
+        if self.normal_hook is not None and not self.normal_busy:
+            if self.normal_world is None:
+                self.normal_busy = True
+                try:
+                    self.normal_world = self.normal_hook()
+                finally:
+                    self.normal_busy = False
+            if self.normal_world is not False:
+                self.uses.add("tangent")
+                return self.normal_world
         return self.tmp("normalize(WorldNormalVector(IN, float3(0.0, 0.0, 1.0)) + 0.000001).xzy", 3)
 
     def object_normal(self):
@@ -3204,8 +3217,26 @@ def build(src, entry, name, graph_path, blend=None, two_sided=None):
         get = lambda n: attrs.get(tr, n)
     else:
         get = lambda n: (tr.attr_value(tr.input(g, pin_attr(n), {}, None), n) if pin_attr(n) else tr.attr_default(n))
+    def final_normal_world():
+        nrm = get("Normal")
+        if nrm.const and nrm.e.replace(" ", "") == "float3(0.0,0.0,1.0)":
+            return False
+        tangent = True
+        for d_ in (entry.get("overrides") or {}, entry.get("asset") or {}, ((g.material_object() or {}).get("Properties") or {})):
+            if isinstance(d_, dict) and "bTangentSpaceNormal" in d_:
+                tangent = truthy(d_["bTangentSpaceNormal"])
+                break
+        v = tr.fit(nrm, 3)
+        if tangent:
+            tn = tr.tmp("normalize(float3(%s.x, lerp(%s.y, -%s.y, _FlipNormalY), max(%s.z, 0.0001)))" % ((par(v.e),) * 4), 3)
+            wn = tr.tmp("WorldNormalVector(IN, %s)" % tn.e, 3)
+            return tr.tmp("normalize(%s + 0.000001).xzy" % wn.e, 3)
+        return tr.tmp("normalize(%s + 0.000001)" % par(v.e), 3)
+
+    tr.normal_hook = final_normal_world
     for n in ("BaseColor", "Metallic", "Roughness", "EmissiveColor", "Opacity", "OpacityMask", "Normal", "AmbientOcclusion", "ShadingModel"):
         vals[n] = get(n)
+    tr.normal_hook = None
     ps_body = list(tr.bodies["ps"])
     tr.bodies["ps"] = []
     tr.mode = "vs"
