@@ -76,8 +76,15 @@ static class EditorPixels
             return sum;
         }
         var stored = Rough(raw);
-        var periods = new List<int> { 32 };
         var byCount = 32768 / width;
+        if (coded && byCount >= height)
+        {
+            var whole = raw.AsSpan(0, (int)total).ToArray();
+            for (var y = 1; y < height; y++)
+                for (int i = y * stride, end = i + stride; i < end; i++) whole[i] += whole[i - stride];
+            return whole;
+        }
+        var periods = new List<int> { 32 };
         foreach (var p in new[] { byCount, 16, 64, 8, 128, 256, 512, height })
             if (p >= 2 && p <= height && !periods.Contains(p)) periods.Add(p);
         byte[]? best = null;

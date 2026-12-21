@@ -444,8 +444,9 @@ public static partial class PorterPropBuilder
         bool isRibbon = rtype == "Ribbon";
         bool isLight = rtype == "Light";
         bool isDecal = rtype == "Decal";
+        bool tendrilParticle = false;
         if (isMesh) BuildMeshParticle(ps, pr, mod, D(rends[0]), name);
-        else if (isRibbon) { if (!BuildTendrils(ps, pr, mod, D(rends[0]), name)) BuildRibbonParticle(ps, pr, mod, D(rends[0]), name); }
+        else if (isRibbon) { tendrilParticle = BuildTendrils(ps, pr, mod, D(rends[0]), name); if (!tendrilParticle) BuildRibbonParticle(ps, pr, mod, D(rends[0]), name); }
         else if (isLight) BuildLightParticle(ps, pr, mod, D(rends[0]), name);
         else BuildSpriteParticle(ps, pr, mod, rends.Count > 0 ? D(rends[0]) : null, name, e.ContainsKey("placeholder") && B(e["placeholder"], false));
         if (isDecal) BuildDecalParticle(pr, name);
@@ -453,7 +454,7 @@ public static partial class PorterPropBuilder
         if (!isRibbon && !isLight) BuildRotationFit(ps, mod, name);
         if (isMesh) BuildMeshSpin(ps, mod, name);
         if (isMesh) FaceFlatMesh(ps, pr, name);
-        BuildRadialBirth(ps, mod, name);
+        if (!tendrilParticle) BuildRadialBirth(ps, mod, name);
         if (rends.Count > 0 && D(rends[0]).ContainsKey("castShadows") && B(D(rends[0])["castShadows"], false))
             pr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
         if (e.ContainsKey("unhandledModules") && L(e["unhandledModules"]).Count > 0)
@@ -470,7 +471,7 @@ public static partial class PorterPropBuilder
 
         bool streamed = !isRibbon && !isLight && BuildColorStreams(ps, pr, mod, name, rends.Count > 0 ? D(rends[0]) : null);
         ApplyRendererSettings(pr, rends.Count > 0 ? D(rends[0]) : null, name);
-        if (!streamed && mod.ContainsKey("scaleColor") && mod["scaleColor"] != null)
+        if (!streamed && !tendrilParticle && mod.ContainsKey("scaleColor") && mod["scaleColor"] != null)
         {
             var values = L(D(mod["scaleColor"])["values"]);
             float maxScale;
@@ -1210,8 +1211,9 @@ public static partial class PorterPropBuilder
         var dp0 = new Color[ages * rows];
         var dp1 = new Color[ages * rows];
         var verts = new List<Vector3>();
-        var uv0 = new List<Vector4>();
-        var uv1 = new List<Vector4>();
+        var uv0 = new List<Vector2>();
+        var uv1 = new List<Vector2>();
+        var uv2 = new List<Vector2>();
         var tris = new List<int>();
         for (int s = 0; s < strands.Count; s++)
         {
@@ -1253,8 +1255,9 @@ public static partial class PorterPropBuilder
                 for (int side = 0; side < 2; side++)
                 {
                     verts.Add(Vector3.zero);
-                    uv0.Add(new Vector4(j / (float)segments, side, j / (float)segments, side));
-                    uv1.Add(new Vector4((s * across + j + 0.5f) / rows, (float)N(strand["born"], 0), (float)N(strand["life"], 1), period));
+                    uv0.Add(new Vector2(j / (float)segments, side));
+                    uv1.Add(new Vector2((s * across + j + 0.5f) / rows, (float)N(strand["born"], 0)));
+                    uv2.Add(new Vector2((float)N(strand["life"], 1), period));
                 }
                 if (j == segments) continue;
                 int b = start + j * 2;
@@ -1266,9 +1269,12 @@ public static partial class PorterPropBuilder
         Directory.CreateDirectory(dir);
         AssetDatabase.Refresh();
         var mesh = new Mesh();
+        verts[0] = new Vector3(-20f, -20f, -20f);
+        verts[1] = new Vector3(20f, 20f, 20f);
         mesh.SetVertices(verts);
         mesh.SetUVs(0, uv0);
         mesh.SetUVs(1, uv1);
+        mesh.SetUVs(2, uv2);
         mesh.normals = new Vector3[verts.Count];
         mesh.tangents = new Vector4[verts.Count];
         mesh.SetTriangles(tris, 0);
@@ -1284,16 +1290,75 @@ public static partial class PorterPropBuilder
         if (mat.HasProperty("_Cull")) mat.SetFloat("_Cull", 0f);
         AssetDatabase.CreateAsset(mat, AssetDatabase.GenerateUniqueAssetPath(dir + "/" + name + ".mat"));
 
-        var child = new GameObject(name + "_Tendrils");
-        child.transform.SetParent(ps.transform, false);
-        child.AddComponent<MeshFilter>().sharedMesh = mesh;
-        var mr = child.AddComponent<MeshRenderer>();
-        mr.sharedMaterial = mat;
-        mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-        mr.receiveShadows = false;
-        pr.renderMode = ParticleSystemRenderMode.None;
-        log.Add("APPROX " + name + ": " + strands.Count + " ribbon(s) built as smooth tendril meshes animated by their shader (no scripts), looping every " + period + " s; the curve between Unreal's points is a Catmull-Rom spline");
+        ConfigureTendrilParticle(ps, pr, mesh, mat, period);
+        log.Add("APPROX " + name + ": " + strands.Count + " ribbon(s) built as smooth tendril meshes held by one looping mesh particle (Mesh render mode, no scripts); the shader reads the particle's age, so Play, Stop and the loop drive the tendrils, and the curve between Unreal's points is a Catmull-Rom spline");
+        log.Add("NOTE " + name + ": the report's particle counts and spread for this emitter now describe that one mesh particle, not Unreal's ribbon points; judge the tendrils by eye");
         return true;
+    }
+
+    static void ConfigureTendrilParticle(ParticleSystem ps, ParticleSystemRenderer pr, Mesh mesh, Material mat, float period)
+    {
+        ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+        var shape = ps.shape; shape.enabled = false;
+        var vel = ps.velocityOverLifetime; vel.enabled = false;
+        var limit = ps.limitVelocityOverLifetime; limit.enabled = false;
+        var inherit = ps.inheritVelocity; inherit.enabled = false;
+        var force = ps.forceOverLifetime; force.enabled = false;
+        var colLife = ps.colorOverLifetime; colLife.enabled = false;
+        var colSpeed = ps.colorBySpeed; colSpeed.enabled = false;
+        var sizeLife = ps.sizeOverLifetime; sizeLife.enabled = false;
+        var sizeSpeed = ps.sizeBySpeed; sizeSpeed.enabled = false;
+        var rotLife = ps.rotationOverLifetime; rotLife.enabled = false;
+        var rotSpeed = ps.rotationBySpeed; rotSpeed.enabled = false;
+        var ext = ps.externalForces; ext.enabled = false;
+        var noise = ps.noise; noise.enabled = false;
+        var coll = ps.collision; coll.enabled = false;
+        var trig = ps.trigger; trig.enabled = false;
+        var subs = ps.subEmitters; subs.enabled = false;
+        var sheet = ps.textureSheetAnimation; sheet.enabled = false;
+        var lights = ps.lights; lights.enabled = false;
+        var trails = ps.trails; trails.enabled = false;
+        var data = ps.customData; data.enabled = false;
+        var main = ps.main;
+        main.loop = true;
+        main.prewarm = false;
+        main.duration = period;
+        main.startDelay = 0f;
+        main.startLifetime = period;
+        main.startSpeed = 0f;
+        main.startSize3D = false;
+        main.startSize = 1f;
+        main.startRotation3D = false;
+        main.startRotation = 0f;
+        main.startColor = Color.white;
+        main.gravityModifier = 0f;
+        main.simulationSpace = ParticleSystemSimulationSpace.Local;
+        main.scalingMode = ParticleSystemScalingMode.Hierarchy;
+        main.maxParticles = 2;
+        var emission = ps.emission;
+        emission.enabled = true;
+        emission.rateOverTime = 0f;
+        emission.rateOverDistance = 0f;
+        emission.SetBursts(new[] { new ParticleSystem.Burst(0f, (short)1) });
+        pr.renderMode = ParticleSystemRenderMode.Mesh;
+        pr.mesh = mesh;
+        pr.alignment = ParticleSystemRenderSpace.Local;
+        pr.flip = Vector3.zero;
+        pr.pivot = Vector3.zero;
+        pr.sharedMaterial = mat;
+        pr.enableGPUInstancing = false;
+        pr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        pr.receiveShadows = false;
+        pr.SetActiveVertexStreams(new List<ParticleSystemVertexStream>
+        {
+            ParticleSystemVertexStream.Position,
+            ParticleSystemVertexStream.Normal,
+            ParticleSystemVertexStream.UV,
+            ParticleSystemVertexStream.UV2,
+            ParticleSystemVertexStream.UV3,
+            ParticleSystemVertexStream.AgePercent,
+            ParticleSystemVertexStream.Tangent
+        });
     }
 
     static Texture2D TendrilTexture(Color[] pixels, int width, int height, string path)
@@ -1326,23 +1391,27 @@ public static partial class PorterPropBuilder
         void vert(inout appdata_full v, out Input o)
         {
             UNITY_INITIALIZE_OUTPUT(Input, o);
-            float row = v.texcoord1.x;
-            float period = max(v.texcoord1.w, 0.001);
-            float since = frac((_Time.y - v.texcoord1.y) / period) * period;
-            float age = since / max(v.texcoord1.z, 0.001);
+            float2 uv = v.texcoord.xy;
+            float row = v.texcoord.z;
+            float born = v.texcoord.w;
+            float life = v.texcoord1.x;
+            float period = max(v.texcoord1.y, 0.001);
+            float clock = saturate(v.texcoord1.z) * period;
+            float since = frac((clock - born) / period) * period;
+            float age = since / max(life, 0.001);
             float alive = step(age, 1.0);
             age = saturate(age);
             float4 here = TendrilRead(_TendrilPos, age, row);
-            float along = v.texcoord.x;
+            float along = uv.x;
             float next = along < 0.999 ? 1.0 : -1.0;
             float3 other = TendrilRead(_TendrilPos, age, row + next / _TendrilSize.y).xyz;
             float3 tangent = (other - here.xyz) * next;
             float3 side = cross(tangent, ObjSpaceViewDir(float4(here.xyz, 1.0)));
             side /= max(length(side), 0.000001);
-            v.vertex.xyz = here.xyz + side * (v.texcoord.y - 0.5) * here.w * alive;
+            v.vertex.xyz = here.xyz + side * (uv.y - 0.5) * here.w * alive;
             v.normal = normalize(ObjSpaceViewDir(float4(here.xyz, 1.0)));
             v.tangent = float4(normalize(tangent + 0.000001), 1.0);
-            o.tc01 = float4(v.texcoord.xy, v.texcoord.zw);
+            o.tc01 = float4(uv, uv);
             o.pcol = TendrilRead(_TendrilColor, age, row) * alive;
             o.pdp = TendrilRead(_TendrilDP0, age, row);
             o.pdp2 = TendrilRead(_TendrilDP1, age, row);
@@ -1570,7 +1639,9 @@ public static partial class PorterPropBuilder
         bool negX = false, negY = false, negZ = false;
         if (faced)
         {
-            pr.flip = new Vector3(needX ? 1f : 0f, needY ? 1f : 0f, needZ ? 1f : 0f);
+            bool skipX = needX && (facing == "CameraPosition" || facing == "CameraPlane") && mesh != null && mesh.bounds.size.y <= 0.05f * Mathf.Max(mesh.bounds.size.x, mesh.bounds.size.z);
+            if (skipX) log.Add("APPLIED " + name + ": Flip X left off on this flat camera-facing mesh; a mirrored mesh turned the facing fade of the material to 0 and hid the particle, and a flat symmetric mesh looks the same either way");
+            pr.flip = new Vector3(needX && !skipX ? 1f : 0f, needY ? 1f : 0f, needZ ? 1f : 0f);
         }
         else if ((needX || needY || needZ) && mesh != null)
         {
