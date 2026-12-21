@@ -269,6 +269,14 @@ def play(exports, user, seconds, seed=1):
     return system, recorders
 
 
+def gate_values(params):
+    out = {}
+    for p in params:
+        name, equals, value = p.partition("=")
+        out[name] = int(value) if equals else [1.0]
+    return out
+
+
 def find_gates(exports, system, recorders, seconds):
     """Emitters that spawned nothing may wait on user parameters (the game sets them). Try the
     system's float parameters at 1, then its bool ones too, then drop parameters one at a time while
@@ -295,7 +303,18 @@ def find_gates(exports, system, recorders, seconds):
             if all(rec.get(w) and rec[w].total > 0 for w in woke):
                 keep = trial
         return keep, woke
-    return None
+    best = None
+    for n, t, v in users:
+        if t != "NiagaraInt32":
+            continue
+        for value in range(9):
+            if value == v:
+                continue
+            _, rec = play(exports, {n: value}, max(seconds, 6.0))
+            woke = [q for q in quiet if rec.get(q) and rec[q].total > 0]
+            if woke and (best is None or len(woke) > len(best[1])):
+                best = (["%s=%d" % (n, value)], woke)
+    return best
 
 
 # ---------------------------------------------------------------- what it says
@@ -766,7 +785,7 @@ def replay(exports, name, source, seconds):
     if gates:
         params, woke = gates
         print("emitters that needed user parameters: %s need %s" % (", ".join(woke), ", ".join(params)))
-        gsys, grec = play(exports, {n: [1.0] for n in params}, total)
+        gsys, grec = play(exports, gate_values(params), total)
         for r in grec.values():
             r.window = seconds
         for n in woke:
@@ -915,7 +934,7 @@ def extend_persistent(exports, emitters, recorders, gated, seconds):
     for em in need:
         key = tuple(gated.get(em["name"], []))
         if key not in grouped:
-            _, grouped[key] = play(exports, {n: [1.0] for n in key}, window)
+            _, grouped[key] = play(exports, gate_values(key), window)
         rec = grouped[key].get(em["name"])
         if rec is None:
             continue
@@ -994,7 +1013,7 @@ def extend_streams(exports, emitters, recorders, gated, seconds):
     for em in need:
         key = tuple(gated.get(em["name"], []))
         if key not in grouped:
-            _, grouped[key] = play(exports, {n: [1.0] for n in key}, longer)
+            _, grouped[key] = play(exports, gate_values(key), longer)
         rec = grouped[key].get(em["name"])
         if rec is None:
             continue

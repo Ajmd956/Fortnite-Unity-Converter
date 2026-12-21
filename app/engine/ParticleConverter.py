@@ -855,7 +855,7 @@ def scripted_emitter_spec(loader, system, em, seconds):
         return None
     note("APPROX", name + ": scripted emitter, built from a replay of its scripts (spawn counts, lifetime, colour and size curves, and starting position, velocity and rotation as ranges)")
     if em["requires"]:
-        note("INFERRED", name + ": only emits when the game sets " + ", ".join(em["requires"]) + " to 1, the replay set it")
+        note("INFERRED", name + ": only emits when the game sets " + ", ".join(r if "=" in r else r + "=1" for r in em["requires"]) + ", the replay set it")
     start_delay = 0.0
     if rate and not period and not bursts:
         first = float(em.get("firstBirth") or 0.0)

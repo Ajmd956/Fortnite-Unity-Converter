@@ -675,6 +675,28 @@ def _matrix_to_quaternion(count, args):
 LIBRARY = {"FastMatrixToQuaternion": _matrix_to_quaternion}
 
 
+def uncooked_store(props):
+    data = props.get("CachedScriptVM") or {}
+    entries, blob, at = [], bytearray(), 0
+    for q in (data.get("Parameters") or {}).get("Parameters") or []:
+        typedef = q.get("TypeDef") or {}
+        if typedef.get("UnderlyingType") == 1:
+            continue
+        nf, ni = components(typedef)
+        size = 4 * (nf + ni)
+        blob += base64.b64decode(q.get("VarData") or "")[:size].ljust(size, b"\0")
+        entries.append({"Name": q["Name"], "Offset": at, "TypeDef": typedef})
+        at += size
+    resolved = [{"CompileName": d.get("CompileName"), "Name": d.get("Name"), "ResolvedDataInterface": d.get("DataInterface")}
+                for d in props.get("CachedDefaultDataInterfaces") or []]
+    return {"CookedExecutionParameterStore": {"ParameterSize": at, "ParameterData": list(blob), "SortedParameterOffsets": entries, "DataInterfaces": []},
+            "CookedScriptRuntimeCompiledData": {"ResolvedDataInterfaces": resolved}}
+
+
+def uncooked_literals(data):
+    return b"".join(base64.b64decode(q.get("VarData") or "") for q in (data.get("InternalParameters") or {}).get("Parameters") or [])
+
+
 class Script:
     """A compiled script with its parameters and the functions it calls."""
 
@@ -687,7 +709,7 @@ class Script:
         if not code:
             raise Unsupported("no compiled script" + (" (the cook kept only its GPU shader, which can't be read)" if emitter and lenient else ""))
         self.interpolated = "Interpolated" in str(props.get("Usage"))
-        self.literals = bytes(data.get("ScriptLiterals") or [])
+        self.literals = bytes(data.get("ScriptLiterals") or []) or uncooked_literals(data)
         self.registers = int(data.get("NumTempRegisters") or 0)
         self.attributes = data.get("Attributes") or []
         called = data.get("CalledVMExternalFunctions") or []
@@ -1150,7 +1172,10 @@ class System:
         usage = str(export["props"].get("Usage")).split("::")[-1]
         cooked = self.cooked.get((handle or NO_ID, usage, export["props"].get("UsageId") or NO_ID))
         if cooked is None and "ScriptExecutionParamStore" not in export["props"]:
-            raise Unsupported("the asset isn't cooked (its scripts' parameters aren't laid out)")
+            if (export["props"].get("CachedScriptVM") or {}).get("ByteCode"):
+                cooked = uncooked_store(export["props"])
+            else:
+                raise Unsupported("the asset isn't cooked (its scripts' parameters aren't laid out)")
         if cooked is None:       # older assets keep the store on the script itself
             cooked = {"CookedExecutionParameterStore": export["props"].get("ScriptExecutionParamStore") or {},
                       "CookedScriptRuntimeCompiledData": {"ResolvedDataInterfaces": export["props"].get("ResolvedDataInterfaces") or []}}
