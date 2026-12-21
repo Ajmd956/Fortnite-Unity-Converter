@@ -145,10 +145,6 @@ class Recorder:
         self.layout = None      # the emitter's data layout
         self.snapshots = {}     # second: what was alive then, for the diagnostics
         self.window = None      # seconds of the replay that count as spawning time; what comes after is only the tail
-        self.paths = []         # per particle, while there are few: {"born", "life", "samples": [(age, position, size, sprite rotation, orientation)]}
-        self.alive_paths = []   # the same records for the live particles, in the simulation's order
-        self.path_window = None # only particles born before this second are kept as paths
-        self.too_many = False   # more particles than a per-particle replay holds
         self.last_size = None   # mean size of the live particles at the latest tick, for emitters whose particles have no Age or Lifetime
 
     def tick(self, e, t0):
@@ -169,7 +165,6 @@ class Recorder:
                     self.initial.setdefault(name, []).append(rows[name][:, count - born:count])
             if rows["Lifetime"] is not None:
                 self.lifetimes.extend(rows["Lifetime"][0, count - born:count].tolist())
-        self.follow(e, t0, count, born, rows)
         for at in DIAG_TIMES:
             if abs(t0 + DT - at) < DT / 2:
                 self.snapshots[at] = snapshot(e, count, self.mesh_only)
@@ -237,50 +232,6 @@ class Recorder:
         self.colors.append(None if rows["Color"] is None else rows["Color"][:, ok])
         self.sizes.append(None if size is None else size[:, ok])
 
-    def follow(self, e, t0, count, born, rows):
-        """Keeps each particle's own path. Survivors stay in order and newborns are appended, so a survivor is the
-        next earlier record with the same lifetime whose age is one tick younger; no particle ID is needed."""
-        if self.too_many:
-            return
-        age, life, pos = rows["Age"], rows["Lifetime"], rows["Position"]
-        if age is None or life is None or pos is None or len(self.paths) > PATH_LIMIT:
-            self.too_many, self.paths, self.alive_paths = True, [], []
-            return
-        size = rows["SpriteSize"]
-        if size is None or (self.mesh_only and rows["Scale"] is not None):
-            size = rows["Scale"]
-        alive, k = [], 0
-        for i in range(count):
-            a, l, path = float(age[0, i]), float(life[0, i]), None
-            if i < count - born:
-                while k < len(self.alive_paths):
-                    old = self.alive_paths[k]
-                    k += 1
-                    if abs(old["life"] - l) < 1e-4 and abs(a - old["samples"][-1][0] - DT) < DT / 2:
-                        path = old
-                        break
-                if path is None:        # an age that does not advance with time: not something a path can follow
-                    self.too_many, self.paths, self.alive_paths = True, [], []
-                    return
-            else:
-                path = {"born": max(0.0, t0 + DT - a), "life": l, "samples": []}
-                if self.path_window is None or path["born"] < self.path_window:
-                    self.paths.append(path)
-            s = [1.0, 1.0, 1.0]
-            if size is not None:
-                s = [float(v) for v in size[:3, i]]
-                if size is rows["SpriteSize"]:
-                    s = s[:2] + [1.0]
-                s = (s + [1.0, 1.0, 1.0])[:3]
-            spin, quat = rows["SpriteRotation"], rows["MeshOrientation"]
-            path["samples"].append((a, [float(v) for v in pos[:3, i]], s,
-                                    float(spin[0, i]) if spin is not None else None,
-                                    [float(v) for v in quat[:4, i]] if quat is not None and quat.shape[0] >= 4 else None))
-            alive.append(path)
-        self.alive_paths = alive
-
-
-PATH_LIMIT = 40
 
 DIAG_TIMES = (0.1, 0.5, 1.0, 2.0, 4.0)
 
@@ -311,7 +262,7 @@ def mesh_only(system, emitter):
     return bool(kinds) and all("Mesh" in t for t in kinds)
 
 
-def play(exports, user, seconds, seed=1, path_window=None):
+def play(exports, user, seconds, seed=1):
     system = niagara.System(exports, seed=seed, user=user)
     recorders = {}
     for i in range(int(round(seconds / DT))):
@@ -320,7 +271,6 @@ def play(exports, user, seconds, seed=1, path_window=None):
             if e.name not in recorders:
                 recorders[e.name] = Recorder(tracked_names(system, e))
                 recorders[e.name].mesh_only = mesh_only(system, e)
-                recorders[e.name].path_window = path_window
             recorders[e.name].tick(e, i * DT)
         if system.done:
             break
@@ -914,7 +864,6 @@ def summarize(system, e, r, required, approximate):
         "motion": motion_fit(r) if MOTION_FIT else None,
         "incompleteStreams": list(getattr(r, "incomplete", [])),
         "noAge": bool(r.total and not r.ages),
-        "paths": r.paths if not r.too_many else [],
         "renderers": renderers(system, e),
     }
     spread = size_spread(r) if r.psize else None
@@ -930,23 +879,6 @@ def summarize(system, e, r, required, approximate):
 
 
 # ---------------------------------------------------------------- the run
-
-PATH_SECONDS = 60.0     # the longest play used to finish particle paths
-
-
-def finish_paths(exports, recorders, seconds, gated):
-    """Particles that outlive the replay would freeze where it ended: play on until the ones born in it have lived out."""
-    def unfinished(r):
-        return any(p["samples"][-1][0] < p["life"] - 0.05 for p in r.paths)
-    short = [n for n, r in recorders.items() if n not in gated and not r.persistent and not r.too_many and unfinished(r)]
-    if not short:
-        return
-    need = min(PATH_SECONDS, seconds + max(p["life"] for n in short for p in recorders[n].paths))
-    _, longer = play(exports, {}, need, path_window=seconds)
-    for n in short:
-        if n in longer and not longer[n].too_many and longer[n].paths:
-            recorders[n].paths = longer[n].paths
-
 
 def replay(exports, name, source, seconds):
     asset = next((e for e in exports if e["type"] == "NiagaraSystem"), None)
@@ -970,7 +902,6 @@ def replay(exports, name, source, seconds):
         for n in woke:
             recorders[n] = grec[n]
             gated[n] = params
-    finish_paths(exports, recorders, seconds, gated)
     system.diag_recorders = recorders
     approximate = set(system.approximate)
     emitters = []

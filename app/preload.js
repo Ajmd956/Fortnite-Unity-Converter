@@ -25,6 +25,7 @@ contextBridge.exposeInMainWorld('api', {
   uefnPick: () => ipcRenderer.invoke('uefn:pick'),
   uefnScan: (folder, fresh) => ipcRenderer.invoke('uefn:scan', folder, fresh),
   uefnLast: () => ipcRenderer.invoke('uefn:last'),
+  particleFix: dir => ipcRenderer.invoke('particle:fix', dir),
   particleDiagnose: (dir, question, notBefore) => ipcRenderer.invoke('particle:diagnose', dir, question, notBefore),
   particleList: () => ipcRenderer.invoke('particles:list'),
   particlePick: () => ipcRenderer.invoke('particle:pick'),

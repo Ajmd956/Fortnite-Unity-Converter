@@ -1218,7 +1218,7 @@ body:not([data-tab="files"]) #uefnBrowseBar{display:none;}
           <button class="pc-back" id="pcBack"><svg viewBox="0 0 24 24"><path d="M15.41,16.58L10.83,12L15.41,7.41L14,6L8,12L14,18L15.41,16.58Z"/></svg>All particles</button>
           <div class="row-card col">
             <div class="pc-head"><span class="nm" id="pcName"></span><span class="vd" id="pcVerdict"></span><span class="sp"></span>
-              <button class="btn sm" id="pcReport" title="Open the saved report as a text file">Open report</button><button class="btn sm" id="pcFolder" title="Open this particle's folder">Open folder</button><button class="btn primary sm" id="pcAgain" title="Convert this particle again to pick up converter fixes">Convert again</button></div>
+              <button class="btn primary sm" id="pcFix" title="Try setting changes in Unity and keep what measures closer to Unreal">Fix particle</button><button class="btn sm" id="pcReport" title="Open the saved report as a text file">Open report</button><button class="btn sm" id="pcFolder" title="Open this particle's folder">Open folder</button><button class="btn primary sm" id="pcAgain" title="Convert this particle again to pick up converter fixes">Convert again</button></div>
             <div class="pc-lead" id="pcLead"></div>
             <div class="pc-stats" id="pcStats"></div>
             <div class="pc-meta" id="pcSub"></div>
@@ -2614,6 +2614,15 @@ $('pcBrowse').onclick = async () => {
   const r = await window.api.particlePick()
   if (r && r.ok) openParticle(r.dir)
   else if (r && r.error) { const e = document.createElement('div'); e.className = 'pc-empty'; e.textContent = r.error; $('pcList').prepend(e) }
+}
+$('pcFix').onclick = async () => {
+  if (!pcDir) return
+  $('pcFix').disabled = true
+  $('pcLead').textContent = 'Testing changes in Unity, this takes a minute or two...'
+  const r = await window.api.particleFix(pcDir)
+  $('pcFix').disabled = false
+  $('pcLead').textContent = r.ok ? 'Done. The fix log is open; the result is the _Fixed prefab.' : r.error
+  if (r.ok) window.api.open(r.logFile)
 }
 $('pcReport').onclick = () => { if (pcReportFile) window.api.open(pcReportFile) }
 $('pcFolder').onclick = () => { if (pcDir) window.api.open(pcDir) }

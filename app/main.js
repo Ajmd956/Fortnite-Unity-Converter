@@ -3741,6 +3741,48 @@ ipcMain.handle('particle:diagnose', (_e, dir, question, notBefore) => {
 })
 
 // Fix Assets, Particles tab: the converted particles that hold a report, and a folder picker for one stored elsewhere
+ipcMain.handle('particle:fix', async (_e, dir) => {
+  if (busy) return { ok: false, error: 'Something else is running. Try again when it finishes.' }
+  const found = diagnose.load(dir), exe = findUnityNow()
+  if (!found) return { ok: false, error: 'No particle report. Convert this particle again.' }
+  if (!exe) return { ok: false, error: 'Set the Unity Editor in App Settings first.' }
+  const folder = path.dirname(found.file), base = path.basename(found.file).replace(/\.particlereport\.json$/i, '')
+  const proj = path.join(os.tmpdir(), 'porter_particle_build_project'), rootName = 'Particle Conversions'
+  if (!fs.existsSync(path.join(folder, base + '.prefab')) || !fs.existsSync(path.join(proj, 'ProjectSettings'))) return { ok: false, error: 'Convert this particle once first so its prefab exists.' }
+  busy = true
+  stopped = false
+  send('engine:state', { running: true, label: 'Fixing particle' })
+  try {
+    const un = diagnose.parseCompare(fs.readFileSync(path.join(folder, base + '.particlediag.txt'), 'utf8'), 'Unreal')
+    if (!un.size) return { ok: false, error: 'The report holds no Unreal measurements to fix against.' }
+    const rel = path.basename(folder)
+    for (const n of ['Scripts', 'Shared']) syncTree(path.join(path.dirname(folder), n), path.join(proj, 'Assets', rootName, n))
+    syncTree(folder, path.join(proj, 'Assets', rootName, rel))
+    fs.mkdirSync(path.join(proj, 'Assets', 'Editor'), { recursive: true })
+    fs.copyFileSync(path.join(unityScriptsDir(), 'PorterParticleFix.cs'), path.join(proj, 'Assets', 'Editor', 'PorterParticleFix.cs'))
+    const rows = Array.from(un.values()).map(r => [r.name, r.t, r.alive, r.spread || '', r.size || ''].join('|'))
+    fs.writeFileSync(path.join(proj, 'PorterFixTargets.txt'), ['Assets/' + rootName + '/' + rel + '/' + base + '.prefab'].concat(rows).join('\n'))
+    const out = path.join(proj, 'PorterParticleFix.txt')
+    fs.rmSync(out, { force: true })
+    await runUnity(exe, ['-batchmode', '-quit', '-logFile', path.join(proj, 'particle_fix.log'), '-projectPath', proj, '-executeMethod', 'PorterParticleFix.Run'])
+    if (!fs.existsSync(out)) return { ok: false, error: 'Unity did not finish. See ' + path.join(proj, 'particle_fix.log') }
+    for (const ext of ['.prefab', '.prefab.meta']) {
+      const made = path.join(proj, 'Assets', rootName, rel, base + '_Fixed' + ext)
+      if (fs.existsSync(made)) fs.copyFileSync(made, path.join(folder, base + '_Fixed' + ext))
+    }
+    const engine = (found.report.emitters || []).length ? diagnose.describe(found.report) : ''
+    const logFile = path.join(folder, base + '.fixlog.txt')
+    const text = fs.readFileSync(out, 'utf8')
+    fs.writeFileSync(logFile, text + '\nNEEDS A CONVERTER (ENGINE) CHANGE: what the report found at conversion time\n' + (typeof engine === 'string' ? engine : JSON.stringify(engine, null, 1)) + '\n')
+    send('engine:log', '\n' + text + 'Fix log: ' + logFile + '\n')
+    return { ok: true, logFile }
+  } catch (e) {
+    return { ok: false, error: 'The fix stopped: ' + e.message }
+  } finally {
+    busy = false
+    send('engine:state', { running: false, label: '' })
+  }
+})
 ipcMain.handle('particles:list', () => diagnose.list(particlesDir))
 ipcMain.handle('particle:pick', async () => {
   const r = await dialog.showOpenDialog(win, { properties: ['openDirectory'], defaultPath: particlesDir })

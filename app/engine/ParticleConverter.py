@@ -1,13 +1,11 @@
 import json, math, os, re, sys
 
-import numpy as np
-
 from PropBlueprint import report, PATHS, note, load, short, asset_name, vec, rot, dist, rpy_dist, mesh_slots, package_of, finish, Loader
 
 
 SHIP = {
     "files": (("PorterParticleSupport.cs", "Editor"), ("PorterPropBuilder.cs", "Editor"), ("PorterFallbackBuild.cs", "Editor"),
-              ("PorterParticleFallback.shader", "Shared"), ("PorterParticleReplay.cs", "Scripts")),
+              ("PorterParticleFallback.shader", "Shared")),
     "rename": (("Porter/ParticleFallback", "Porter/ParticleConvFallback"), ("PorterParticleFallback", "PorterParticleConvFallback"),
                ("PorterBlueprintSetup", "PorterParticleSupport"),
                ("PorterPropBuilder", "PorterParticleBuilder"), ("PorterPropWait", "PorterParticleWait"),
@@ -751,44 +749,6 @@ def hold_emitter(mods, renderers, frac):
             st["radius"] = hold(st["radius"], frac)
 
 
-def particle_tracks(name, em, sprite, lo, hi, duration, loops):
-    """Every particle's own path from the one replay, for PorterParticleReplay.cs. Each sample is 10 numbers: age (s),
-    position (cm, Unreal axes), size as a multiple of the emitter's middle start size, rotation (degrees)."""
-    from NiagaraPorter import euler_from_quaternion
-    paths = [p for p in em.get("paths") or [] if p["samples"] and p["life"] > 0 and not (loops and p["born"] >= duration - 1e-6)]
-    if not paths or em["persistent"]:
-        return None
-    ref = [(lo[k] + hi[k]) * 0.5 for k in "xy"] + [1.0 if sprite else (lo["z"] + hi["z"]) * 0.5]
-    if any(abs(v) < 1e-6 for v in ref):
-        note("APPROX", name + ": its start size is zero on an axis, so particles are not replayed one by one")
-        return None
-    rotation = "built"
-    if sprite:
-        if any(s[3] is not None for p in paths for s in p["samples"]):
-            rotation = "sprite"
-    else:
-        quats = [s[4] for p in paths for s in p["samples"] if s[4] is not None]
-        if quats and max(max(q[i] for q in quats) - min(q[i] for q in quats) for i in range(4)) > 1e-4:
-            rotation = "mesh"
-    out = []
-    for p in paths:
-        samples = p["samples"]
-        step = max(2, len(samples) // 300)      # 30 per second, fewer for long lives
-        kept = samples[::step] + ([samples[-1]] if (len(samples) - 1) % step else [])
-        data = []
-        for age, pos, size, spin, quat in kept:
-            turn = [0.0, 0.0, 0.0]
-            if rotation == "sprite":
-                turn[2] = spin or 0.0
-            elif rotation == "mesh" and quat is not None:
-                turn = [float(v) for v in euler_from_quaternion(np.array(quat).reshape(4, 1))[:, 0]]
-            data += [round(v, 4) for v in [age] + pos + [size[i] / ref[i] for i in range(3)] + turn]
-        out.append({"born": round(p["born"], 4), "life": round(p["life"], 4), "data": data})
-    note("INFERRED", name + ": " + str(len(out)) + " particles, so in Play mode Unity replays each one's own recorded position, size, rotation and timing "
-         "(one recorded play, the same every loop; colour stays the average curve)")
-    return {"duration": duration, "loop": loops, "rotation": rotation, "particles": out}
-
-
 def scripted_emitter_spec(loader, system, em, seconds):
     """An emitter the replay played (one that is not stateless) as the same emitter spec the Unity builder reads."""
     import NiagaraPorter
@@ -925,11 +885,9 @@ def scripted_emitter_spec(loader, system, em, seconds):
             start_delay = round(first, 3)
             spawn.append({"type": "Burst", "time": 0.0, "amount": {"min": 1, "max": 1}, "aligned": True})
             note("INFERRED", name + ": first particle appears at " + str(round(first, 3)) + " s in Unreal, before one spawn interval (" + str(round(1.0 / rate, 3)) + " s) has passed, so Unity spawns it as a burst and the rate carries on from there")
-    tracks = particle_tracks(name, em, sprite, lo, hi, duration, not one_shot)
     return {
         "name": name,
         **({"holdFrac": hold_frac} if hold_frac else {}),
-        **({"tracks": tracks} if tracks else {}),
         "local": bool(em["local"]),
         "maxAlive": int(em["maxAlive"]),
         "loop": {"duration": {"min": duration, "max": duration}, "delay": ({"min": start_delay, "max": start_delay} if start_delay else None),
