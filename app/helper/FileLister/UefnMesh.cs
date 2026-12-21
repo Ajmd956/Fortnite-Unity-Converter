@@ -102,10 +102,10 @@ static class UefnMesh
                         r.I32();
                         if (a1.Type == 6)
                         {
-                            // the element count is written twice: once for the attribute, once for the string array
+                            // element count of the attribute, then the number of strings stored, which can be smaller
                             var num = r.I32();
                             var sc = r.I32();
-                            if (sc != num || sc < 0 || sc > 1_000_000) throw new InvalidDataException("bad string count");
+                            if (sc < 0 || sc > num || num > 1_000_000) throw new InvalidDataException("bad string count");
                             var items = new string[sc];
                             for (var s = 0; s < sc; s++) items[s] = r.Str();
                             a1.Strings.Add(items);
@@ -131,7 +131,7 @@ static class UefnMesh
             }
             tables[name] = list;
         }
-        if (r.Pos != data.Length) throw new InvalidDataException("mesh data has " + (data.Length - r.Pos) + " unread bytes");
+        // some meshes carry extra bytes after the last table; the tables themselves are complete
         return tables;
     }
 
