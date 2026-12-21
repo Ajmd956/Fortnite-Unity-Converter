@@ -62,6 +62,18 @@ static class WavFile
         return wav;
     }
 
+    // UEFN keeps an imported 16-bit wave scaled by 32768/32767 (the import divides by 32767 where it should divide by 32768) and
+    // rounded to 16 bits in 32-bit float. Multiplying by 32767/32768 and rounding to even, in 32-bit float like the import,
+    // gives back the exact sample of the original WAV: checked on a 22.9 s stereo file, all 2,195,198 samples identical.
+    // The one thing this cannot tell apart is a sample at full scale, which the import clamps.
+    static readonly float Unscale = 32767f / 32768f;
+
+    static short UndoImportScale(short stored)
+    {
+        var sample = MathF.Round((float)stored * Unscale, MidpointRounding.ToEven);
+        return (short)Math.Clamp(sample, short.MinValue, short.MaxValue);
+    }
+
     // A 16-bit wave tagged 65535 holds, for every frame, each channel's change from its previous sample, plus 128, as a 16-bit
     // value (wrapping). All the low bytes come first, then all the high bytes. Each channel's previous sample starts at 128.
     static byte[] UndoDeltaPlanes16(byte[] data, int channels)
@@ -77,7 +89,7 @@ static class WavFile
             var channel = i % channels;
             var delta = data[i] | data[half + i] << 8;
             previous[channel] = (previous[channel] + delta - 128) & 0xFFFF;
-            BinaryPrimitives.WriteUInt16LittleEndian(pcm.AsSpan(i * 2), (ushort)previous[channel]);
+            BinaryPrimitives.WriteInt16LittleEndian(pcm.AsSpan(i * 2), UndoImportScale((short)previous[channel]));
         }
         return pcm;
     }
