@@ -171,6 +171,15 @@ static class AssetExport
                     try
                     {
                         var mobj = ResolveMesh(provider, stem);
+                        // an uncooked UEFN mesh has no render data; write its geometry from the editor mesh description
+                        var uefnExported = false;
+                        if (mobj is UStaticMesh uefnExportMesh && uefnExportMesh.RenderData?.LODs is null && UefnMeshFile.TryLoad(provider, stem) is { } uefnExportGeometry)
+                        {
+                            File.WriteAllBytes(Path.Combine(work, name + ".glb"), UefnMesh.BuildGlb(uefnExportGeometry));
+                            uefnExported = true;
+                        }
+                        if (!uefnExported)
+                        {
                         var mres = await RunWithDiag(provider, stem, mobj, true, () => RunWithRetry(
                             () => { var s1 = new ExportSession(); s1.Add(mobj); return s1.RunAsync(work, new ExportOptions(meshFormat: EMeshFormat.Gltf2, textureFormat: ETextureFormat.Png)); },
                             () => WithoutNanite(provider, stem, alt => { var s2 = new ExportSession(); s2.Add(alt); return s2.RunAsync(work, new ExportOptions(meshFormat: EMeshFormat.Gltf2, textureFormat: ETextureFormat.Png, meshQuality: EMeshQuality.All, naniteMeshFormat: ENaniteMeshFormat.NoNanite, exportMorphTargets: false, socketFormat: ESocketFormat.None)); }),
@@ -179,6 +188,7 @@ static class AssetExport
                         var bad = mres.FirstOrDefault(r => !r.Success);
                         if (!HasModelFile(mres))
                             throw new InvalidDataException((bad?.Error?.Message ?? "the export produced no model file") + " " + MeshDiag(provider, stem, mobj));
+                        }
                         var made = Directory.EnumerateFiles(work, "*", SearchOption.AllDirectories).ToList();
                         var model = made.FirstOrDefault(f => f.EndsWith(".glb", StringComparison.OrdinalIgnoreCase))
                                     ?? made.FirstOrDefault(f => f.EndsWith(".gltf", StringComparison.OrdinalIgnoreCase))
