@@ -888,7 +888,7 @@ class Translator:
         return self.const(d, ATTR_W.get(name, 1)) if isinstance(d, tuple) else self.const(d)
 
     def lflip(self, e):
-        if self.mode == "ps" and LOCAL_X_FLIP:
+        if LOCAL_X_FLIP:
             return self.tmp("float3(-%s.x, %s.y, %s.z)" % ((par(e),) * 3), 3)
         return None
 
@@ -970,11 +970,13 @@ class Translator:
         if self.lp_uv is not None and self.mode == "ps":
             self.note("local position read in the pixel stage as a UV surrogate (%s)" % self.where())
             return self.local_uv_surrogate()
-        self.note("local position read in the %s stage (%s): %s" % ("vertex" if self.mode == "vs" else "pixel", self.where(), "X is mirrored (LOCAL_X_FLIP)" if self.mode == "ps" and LOCAL_X_FLIP else "X is NOT mirrored"))
+        self.note("local position read in the %s stage (%s): %s" % ("vertex" if self.mode == "vs" else "pixel", self.where(), "X is mirrored (LOCAL_X_FLIP)" if LOCAL_X_FLIP else "X is NOT mirrored"))
         if self.mode == "ps":
             if LOCAL_X_FLIP:
                 return self.tmp("float3(-IN.objPos.x, IN.objPos.z, IN.objPos.y) * 100.0", 3)
             return self.tmp("IN.objPos.xzy * 100.0", 3)
+        if LOCAL_X_FLIP:
+            return self.tmp("float3(-vpos.x, vpos.z, vpos.y) * 100.0", 3)
         return self.tmp("vpos.xzy * 100.0", 3)
 
     def input(self, g, ref, scope, default):
@@ -1394,7 +1396,7 @@ class Translator:
 
     def object_normal(self):
         if self.mode == "vs":
-            return self.tmp("vnrm.xzy", 3)
+            return self.lout(self.tmp("vnrm.xzy", 3))
         self.uses.add("tangent")
         wn = self.tmp("WorldNormalVector(IN, float3(0.0, 0.0, 1.0))", 3)
         on = self.tmp("normalize(mul(%s, (float3x3)unity_ObjectToWorld)).xzy" % wn.e, 3)
