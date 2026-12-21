@@ -143,6 +143,8 @@ public sealed class MaterialService
                                                              && k.Contains("/" + parts[0] + "/", StringComparison.OrdinalIgnoreCase));
             if (hit != null) return provider.Files[hit].Path;
         }
+        // a loose UEFN file referred to under a project name the folder was not mounted with
+        if (p.StartsWith("/") && LooseFolder.PlainKeyByTail(p, ext) is { } loose && provider.Files.TryGetValue(loose, out var byTail)) return byTail.Path;
         return null;
     }
 

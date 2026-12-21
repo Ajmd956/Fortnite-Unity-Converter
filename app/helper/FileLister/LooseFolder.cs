@@ -186,6 +186,22 @@ static class LooseFolder
         return null;
     }
 
+    // A reference may carry another project's name (/DogPack_ZeroPointMP/UEFN_Stuff/...). Drop leading folders until
+    // exactly one file in the loose folder ends with what is left; at least three parts must remain.
+    public static string? PlainKeyByTail(string path, string ext)
+    {
+        if (Folder.Length == 0) return null;
+        var parts = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 0 || parts[0].Equals("Game", StringComparison.OrdinalIgnoreCase) || parts[0].Equals("Engine", StringComparison.OrdinalIgnoreCase)) return null;
+        for (var skip = 1; skip <= parts.Length - 3; skip++)
+        {
+            var tail = string.Join('/', parts.Skip(skip)) + ext;
+            var hits = PlainKeys.Where(k => k.Equals(tail, StringComparison.OrdinalIgnoreCase) || k.EndsWith("/" + tail, StringComparison.OrdinalIgnoreCase)).Take(2).ToList();
+            if (hits.Count > 0) return hits.Count == 1 ? hits[0] : null;
+        }
+        return null;
+    }
+
     // The same lookup the material service uses, then the plain path. TryLoadPackage on the path the Files tab shows
     // misses a loose file whose key was rewritten to FortniteGame/Plugins/GameFeatures/... .
     static List<string> Candidates(string path)
@@ -211,17 +227,7 @@ static class LooseFolder
         }
         tries.Add(stem);
         tries.Add(clean);
-        // The reference may carry another project's name (/Zenergy_Royale/ZenergyPorts/...). Drop leading folders until
-        // exactly one file in the loose folder ends with what is left; two folders must remain so a bare name never matches.
-        var parts = stem.Split('/', StringSplitOptions.RemoveEmptyEntries);
-        for (var skip = 1; skip <= parts.Length - 3; skip++)
-        {
-            var tail = "/" + string.Join('/', parts.Skip(skip));
-            var hits = PlainKeys.Where(k => k.EndsWith(tail + ".uasset", StringComparison.OrdinalIgnoreCase) || k.EndsWith(tail + ".umap", StringComparison.OrdinalIgnoreCase)).Take(2).ToList();
-            if (hits.Count == 0) continue;
-            if (hits.Count == 1) tries.Add(hits[0][..hits[0].LastIndexOf('.')]);
-            break;
-        }
+        if (PlainKeyByTail(stem, ".uasset") is { } byTail) tries.Add(byTail);
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var t in tries)
             if (seen.Add(t)) found.Add(t);
