@@ -6881,11 +6881,23 @@ def solve_line_edits(line, msg, declared):
     if not parts:
         return out
     head, rhs, tail = parts.groups()
+    # when the error names both sizes, the edit that keeps the most of the value goes first
+    sizes = re.search(r"from '[^']*?(?:float|half|fixed|int)([1-4]?)' to '[^']*?(?:float|half|fixed|int)([1-4]?)'", msg)
+    if sizes:
+        have, want = (int(x or 1) for x in sizes.groups())
+        if have > want:
+            add("%s(%s).%s%s" % (head, rhs, "xyzw"[:want], tail), "right side cut to its first %d value(s)" % want)
+        elif have == 1:
+            add("%s(%s).%s%s" % (head, rhs, "x" * want, tail), "one value copied to all %d" % want)
+        elif have < want:
+            add("%sfloat%d(%s, %s)%s" % (head, want, rhs, ", ".join(["0.0"] * (want - have)), tail), "right side filled with zeros up to float%d" % want)
     # the whole right side first, then one name or call at a time
     for sw in ("x", "xy", "xyz", "xxx", "xxxx", "xx"):
         add("%s(%s).%s%s" % (head, rhs, sw, tail), "right side of the line read as .%s" % sw)
+    # the number of zeros depends on how wide the right side already is, so each count is tried
     for n in (2, 3, 4):
-        add("%sfloat%d(%s, %s)%s" % (head, n, rhs, ", ".join(["0.0"] * (n - 1)), tail), "right side widened to float%d" % n)
+        for zeros in range(1, n):
+            add("%sfloat%d(%s, %s)%s" % (head, n, rhs, ", ".join(["0.0"] * zeros), tail), "right side widened to float%d" % n)
     for t in re.finditer(r"(?<![\w.])([A-Za-z_]\w*)(\.[xyzwrgba]{1,4})?(?![\w(.])", rhs):
         for sw in ("x", "xy", "xyz", "xxx"):
             add(head + rhs[:t.start()] + t.group(1) + "." + sw + rhs[t.end():] + tail, "%s read as %s.%s" % (t.group(0), t.group(1), sw))
