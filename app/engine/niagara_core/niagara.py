@@ -979,6 +979,9 @@ class Emitter:
         return rows[:, :self.data.count]
 
 
+USE_GPU = True      # off while a system is played again after a GPU shader failed
+
+
 class System:
     """A Niagara system, ticked. exports: the package's exports; fields: the vector fields they
     sample, by package (both as the app exports them). user: {parameter name: floats} over the
@@ -1035,6 +1038,7 @@ class System:
         struct.pack_into("<4f", self.owner, 384, 0, 0, 0, 1)                         # rotation
         struct.pack_into("<4f4f4f4f", self.owner, 432, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 1, 1, 1, 0)    # axes, scale
         self.previous = None
+        self.ground = None      # height of traced ground (cm), for GPU shaders
         self.unanswered = set()     # what its own scripts ask that answers zeros here ("Grid2DCollection.SetNumCells")
         self.meshless = False       # whether a script samples a static mesh (none here: NoMesh)
         self.spawn = self.script(props["SystemSpawnScript"], None)
@@ -1071,6 +1075,14 @@ class System:
             version = next((v for v in versions if (v.get("Version") or {}).get("VersionGuid") == wanted), versions[0])
             gpu = "GPU" in str(version.get("SimTarget"))
             before = set(self.unanswered)
+            if gpu and USE_GPU:
+                # run the game's own compute shader when the helper exported it, else fall through to the CPU scripts
+                try:
+                    from . import niagara_gpu
+                    self.emitters.append(niagara_gpu.Emitter(self, index, handle, export, version))
+                    continue
+                except Exception as e:
+                    print("DIAG %s: GPU shader not run (%s: %s)" % (handle["Name"], type(e).__name__, e))
             try:
                 self.emitters.append(Emitter(self, index, handle, export, version, gpu))
             except Unsupported as e:
@@ -1220,6 +1232,9 @@ class System:
                       "CookedScriptRuntimeCompiledData": {"ResolvedDataInterfaces": export["props"].get("ResolvedDataInterfaces") or []}}
         return Script(self, export["props"], cooked, next((h["Name"] for h in self.props.get("EmitterHandles") or [] if handle and h.get("Id") == handle), None),
                       lenient=handle is None or gpu)
+
+    def spawn_scale(self, emitter):
+        return 1.0
 
     def read(self, name):
         """A system data set variable's values (its floats, else its ints), or None."""
