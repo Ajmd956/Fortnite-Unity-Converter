@@ -7,7 +7,7 @@ using System.Text.Json;
 //     int32 elementCount, bit mask words ((count + 31) / 32 int32s), int32 x2, int32 attributeCount, then per attribute:
 //       name, int32 type, int32 x2, int32 arrayCount, per array: int32, int32 elementSize, int32 count, elementSize * count bytes
 //       (string attributes hold a count and that many strings instead), then a default value and an int32 of flags
-// Tables used: Vertices (Position), VertexInstances (VertexIndex, TextureCoordinate, Normal), Triangles
+// Tables used: Vertices (Position), VertexInstances (VertexIndex, TextureCoordinate, Normal, Color), Triangles
 // (VertexInstanceIndex, PolygonGroupIndex) and PolygonGroups (ImportedMaterialSlotName).
 // This file depends on nothing from the app, so it can be tested on its own.
 sealed class UefnMeshData
@@ -15,6 +15,8 @@ sealed class UefnMeshData
     public float[] Positions = Array.Empty<float>(); // x, y, z per corner, Unreal units (cm)
     public float[] Normals = Array.Empty<float>();   // x, y, z per corner
     public float[] Uvs = Array.Empty<float>();       // u, v per corner (first UV channel; zeros when there is none)
+    public List<float[]> MoreUvs = new();             // the further UV channels, in order
+    public float[] Colors = Array.Empty<float>();    // r, g, b, a per corner as a cooked mesh holds them; empty when all white
     public uint[] Indices = Array.Empty<uint>();     // three corners per triangle
     public int[] TriangleGroup = Array.Empty<int>(); // material slot of each triangle
     public string[] Slots = Array.Empty<string>();   // material slot names
@@ -184,6 +186,32 @@ static class UefnMesh
             m.Normals[i * 3] = normals[i * 3]; m.Normals[i * 3 + 1] = normals[i * 3 + 1]; m.Normals[i * 3 + 2] = normals[i * 3 + 2];
             if (uvAttr.Length >= (i + 1) * 2) { m.Uvs[i * 2] = uvAttr[i * 2]; m.Uvs[i * 2 + 1] = uvAttr[i * 2 + 1]; }
         }
+        // further UV channels, without the empty ones at the end
+        if (u is not null)
+        {
+            for (var channel = 1; channel < u.Arrays.Count; channel++)
+            {
+                var values = Floats(u.Arrays[channel]);
+                if (values.Length != corners * 2) break;
+                m.MoreUvs.Add(values);
+            }
+            while (m.MoreUvs.Count > 0 && m.MoreUvs[^1].All(v => v == 0)) m.MoreUvs.RemoveAt(m.MoreUvs.Count - 1);
+        }
+        // the editor keeps linear colors; a cooked mesh holds them sRGB-encoded (alpha stays linear)
+        if (tables["VertexInstances"][0].TryGetValue("Color", out var color) && color.Arrays.Count > 0)
+        {
+            var values = Floats(color.Arrays[0]);
+            if (values.Length == corners * 4 && values.Any(v => v != 1))
+            {
+                for (var i = 0; i < values.Length; i++)
+                {
+                    var v = Math.Clamp(values[i], 0f, 1f);
+                    if (i % 4 != 3) v = v <= 0.0031308f ? v * 12.92f : 1.055f * MathF.Pow(v, 1f / 2.4f) - 0.055f;
+                    values[i] = v;
+                }
+                m.Colors = values;
+            }
+        }
         for (var i = 0; i < triCorners.Length; i++)
         {
             if (triCorners[i] < 0 || triCorners[i] >= corners) throw new InvalidDataException("a triangle points at a missing corner");
@@ -236,6 +264,16 @@ static class UefnMesh
         }
         var uvStart = (int)bin.Position;
         for (var i = 0; i < nv; i++) { bw.Write(m.Uvs[i * 2]); bw.Write(m.Uvs[i * 2 + 1]); }
+        // further UV channels and vertex colors follow, each in its own view
+        var extras = new List<(string Name, string Type, int Start, int Length)>();
+        void Extra(string name, string type, float[] values)
+        {
+            var start = (int)bin.Position;
+            foreach (var v in values) bw.Write(v);
+            extras.Add((name, type, start, values.Length * 4));
+        }
+        for (var i = 0; i < m.MoreUvs.Count; i++) Extra("TEXCOORD_" + (i + 1), "VEC2", m.MoreUvs[i]);
+        if (m.Colors.Length > 0) Extra("COLOR_0", "VEC4", m.Colors);
         var indexStart = (int)bin.Position;
 
         // one primitive per material slot, triangles in file order within each
@@ -270,8 +308,10 @@ static class UefnMesh
             for (var i = 0; i < prims.Count; i++)
             {
                 j.WriteStartObject();
-                j.WriteStartObject("attributes"); j.WriteNumber("POSITION", 0); j.WriteNumber("NORMAL", 1); j.WriteNumber("TEXCOORD_0", 2); j.WriteEndObject();
-                j.WriteNumber("indices", 3 + i);
+                j.WriteStartObject("attributes"); j.WriteNumber("POSITION", 0); j.WriteNumber("NORMAL", 1); j.WriteNumber("TEXCOORD_0", 2);
+                for (var e = 0; e < extras.Count; e++) j.WriteNumber(extras[e].Name, 3 + e);
+                j.WriteEndObject();
+                j.WriteNumber("indices", 3 + extras.Count + i);
                 j.WriteNumber("material", i);
                 j.WriteNumber("mode", 4);
                 j.WriteEndObject();
@@ -286,9 +326,13 @@ static class UefnMesh
             j.WriteStartArray("max"); foreach (var v in max) j.WriteNumberValue(v); j.WriteEndArray(); j.WriteEndObject();
             j.WriteStartObject(); j.WriteNumber("bufferView", 1); j.WriteNumber("componentType", 5126); j.WriteNumber("count", nv); j.WriteString("type", "VEC3"); j.WriteEndObject();
             j.WriteStartObject(); j.WriteNumber("bufferView", 2); j.WriteNumber("componentType", 5126); j.WriteNumber("count", nv); j.WriteString("type", "VEC2"); j.WriteEndObject();
+            for (var e = 0; e < extras.Count; e++)
+            {
+                j.WriteStartObject(); j.WriteNumber("bufferView", 3 + e); j.WriteNumber("componentType", 5126); j.WriteNumber("count", nv); j.WriteString("type", extras[e].Type); j.WriteEndObject();
+            }
             for (var i = 0; i < prims.Count; i++)
             {
-                j.WriteStartObject(); j.WriteNumber("bufferView", 3 + i); j.WriteNumber("componentType", 5125); j.WriteNumber("count", prims[i].Count); j.WriteString("type", "SCALAR"); j.WriteEndObject();
+                j.WriteStartObject(); j.WriteNumber("bufferView", 3 + extras.Count + i); j.WriteNumber("componentType", 5125); j.WriteNumber("count", prims[i].Count); j.WriteString("type", "SCALAR"); j.WriteEndObject();
             }
             j.WriteEndArray();
             j.WriteStartArray("bufferViews");
@@ -298,7 +342,8 @@ static class UefnMesh
             }
             View(0, normalsStart, 34962);
             View(normalsStart, uvStart - normalsStart, 34962);
-            View(uvStart, indexStart - uvStart, 34962);
+            View(uvStart, nv * 8, 34962);
+            foreach (var e in extras) View(e.Start, e.Length, 34962);
             foreach (var p in prims) View(p.Start, p.Count * 4, 34963);
             j.WriteEndArray();
             j.WriteStartArray("buffers"); j.WriteStartObject(); j.WriteNumber("byteLength", (int)bin.Length); j.WriteEndObject(); j.WriteEndArray();

@@ -794,6 +794,8 @@ img[src$="logo.png"]:not(.sp-logo){filter:var(--logo-filter,none);}
 /* Beta60: pixel alignment with Fortnite Porting (measured against its screenshot) */
 body:not([data-tab="files"]) #fileRebuild{display:none;}
 .statusbar .sb-refresh{margin-left:auto;margin-right:4px;}
+.statusbar #uefnBrowseBar:not([hidden]) + #fileRebuild{margin-left:0;}
+body:not([data-tab="files"]) #uefnBrowseBar{display:none;}
 .statusbar{padding:0 10px 2px 11px;}
 .side{padding:16px 8px 17px;}
 .signin{padding:0 0 2px;}
@@ -1367,7 +1369,7 @@ body:not([data-tab="files"]) #fileRebuild{display:none;}
    </div>
   </div>
 </div>
-<div class="statusbar"><div class="fb-prog" id="fileProg"><i></i></div><span class="sb-left" id="bridgeBtn" title="Click to check the connection"><div class="dot wait" id="bridgeDot"></div><span id="statusText">API: checking</span></span><button class="sb-refresh" id="fileRebuild" title="Re-read the Fortnite install">Refresh</button><button class="sb-log" id="logBtn" title="Open the console"><svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M5,3C3.89,3 3,3.9 3,5V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19V5C21,3.89 20.1,3 19,3H5M7,7H17V9H7V7M7,11H17V13H7V11M7,15H14V17H7V15Z"/></svg>Log</button></div>
+<div class="statusbar"><div class="fb-prog" id="fileProg"><i></i></div><span class="sb-left" id="bridgeBtn" title="Click to check the connection"><div class="dot wait" id="bridgeDot"></div><span id="statusText">API: checking</span></span><button class="sb-refresh" id="uefnBrowseBar" title="Pick a different UEFN folder" hidden>Browse</button><button class="sb-refresh" id="fileRebuild" title="Re-read the Fortnite install">Refresh</button><button class="sb-log" id="logBtn" title="Open the console"><svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M5,3C3.89,3 3,3.9 3,5V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19V5C21,3.89 20.1,3 19,3H5M7,7H17V9H7V7M7,11H17V13H7V11M7,15H14V17H7V15Z"/></svg>Log</button></div>
 
 <div class="overlay" id="newsOverlay">
   <div class="panel">
@@ -4149,8 +4151,10 @@ function renderFileInfo(extra) {
   if (text) { setStatus(text); fileInfoShown = true }
   else if (fileInfoShown) { setStatus(apiIdle); fileInfoShown = false }
   $('fileRebuild').disabled = fileSourceNow === 'uefn' ? ufBusy : fileBuilding || !fileState.helper || !fileState.archive
-  $('fileRebuild').title = fileSourceNow === 'uefn' ? 'Pick a UEFN folder to load' : 'Re-read the Fortnite install'
-  $('fileRebuild').textContent = fileSourceNow === 'uefn' ? 'Browse' : 'Refresh'
+  $('fileRebuild').title = fileSourceNow === 'uefn' ? 'Read the UEFN folder again, in case something did not load' : 'Re-read the Fortnite install'
+  $('fileRebuild').textContent = 'Refresh'
+  $('uefnBrowseBar').hidden = fileSourceNow !== 'uefn'
+  $('uefnBrowseBar').disabled = ufBusy
   $('fileQuery').disabled = !fileState.count
   $('fileKind').disabled = !fileState.count
   $('fileKindBtn').disabled = !fileState.count
@@ -5104,7 +5108,8 @@ $('suNext').onclick = () => suGo(1)
 $('suBack').onclick = () => suGo(-1)
 $('suSkip').onclick = () => suClose(false)
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('setup').classList.contains('open')) suClose(false) })
-$('fileRebuild').onclick = () => (fileSourceNow === 'uefn' ? ufBrowse() : rebuildFiles())
+$('fileRebuild').onclick = () => (fileSourceNow === 'uefn' ? ufScan('', true) : rebuildFiles())
+$('uefnBrowseBar').onclick = () => ufBrowse()
 $('fileBack').onclick = goBack
 $('fileFwd').onclick = goForward
 $('fileUp').onclick = () => {
@@ -5713,7 +5718,9 @@ async function ufBrowse() {
   const p = await window.api.uefnPick()
   if (p) { $('uefnPath').value = p; ufScan(p) }
 }
-async function ufScan(folder) {
+async function ufScan(folder, fresh) {
+  if (ufBusy) return
+  const stay = fresh ? fileDir : ''
   ufBusy = true
   ufPct = 0
   fileBuilding = true
@@ -5721,12 +5728,12 @@ async function ufScan(folder) {
   paintUefnEmpty()
   paintFileLoad()
   renderFileInfo()
-  const res = await window.api.uefnScan(folder)
+  const res = await window.api.uefnScan(folder, fresh)
   paintFileLoadBar(100)
   ufBusy = false
   fileBuilding = false
   paintFileLoad()
-  if (!res || !res.ok) { renderFileInfo(); paintUefnEmpty(); showNotice({ title: "Couldn't load the folder", body: (res && res.error) || 'The scan failed.', retry: () => ufScan(folder) }); return }
+  if (!res || !res.ok) { renderFileInfo(); paintUefnEmpty(); showNotice({ title: "Couldn't load the folder", body: (res && res.error) || 'The scan failed.', retry: () => ufScan(folder, fresh) }); return }
   fileState = await window.api.filesInfo()
   renderFileInfo()
   paintUefnEmpty()
@@ -5736,7 +5743,15 @@ async function ufScan(folder) {
   fileHistAt = 0
   fileDir = ''
   delete fileSpots.uefn
-  goDir('')
+  if (fresh) thumbCache.clear()
+  // after Refresh, stay in the folder that was open, or its closest parent that still exists
+  let back = ''
+  for (const part of stay.split('/').filter(Boolean)) {
+    const data = await window.api.filesList({ dir: back, foldersOnly: true })
+    if (!(data.folders || []).some(f => f.name === part)) break
+    back += '/' + part
+  }
+  goDir(back)
   const headerNote = res.scan.version && res.scan.version.ue5 ? ', UE5 file version ' + res.scan.version.ue5 : ''
   const tableNote = (res.scan.textReadFiles || 0) > (res.scan.nameTableFiles || 0) ? ' — most files had no name table, so some may be filed under the wrong type' : ''
   setStatus(res.scan.total + ' packages found' + (res.scan.redirectors ? ', ' + res.scan.redirectors + ' empty redirectors skipped' : '') + headerNote + tableNote)

@@ -125,14 +125,6 @@ static class AssetExport
                         var wave = FortnitePorting.MaterialPorter.EditorPayload.TryWav(provider, stem);
                         if (wave is { Length: > 0 })
                         {
-                            // keep the wave exactly as unpacked so it can be compared with the original WAV
-                            try
-                            {
-                                var rawDir = Path.Combine(FortnitePorting.MaterialPorter.GameContext.DataDir, "uefn-dump");
-                                Directory.CreateDirectory(rawDir);
-                                File.WriteAllBytes(Path.Combine(rawDir, name + ".raw.wav"), wave);
-                            }
-                            catch { }
                             wave = FortnitePorting.MaterialPorter.WavFile.Normalize(wave, out var waveNote);
                             LooseFolder.Out("[uefn-sound] " + stem + ": " + waveNote);
                             var waveFile = Path.Combine(outRoot, name + ".wav");

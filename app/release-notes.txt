@@ -1,4 +1,8 @@
 ## Version 3
+- UEFN models: exports now keep the further UV channels and painted vertex colors
+- UEFN sounds: fixed the loud static. Waves tagged 65535 are stored delta-coded and are now unpacked before playing
+- UEFN Files tab: a Refresh button reads the folder again and keeps your place; Browse picks another folder
+- UEFN sound attenuation settings are no longer listed as sounds
 - Switching between Files and UEFN Files now plays the same page entrance as the other tabs
 - UEFN models: an uncooked static mesh now opens. Its geometry is read from the editor mesh description (positions, normals, UVs, triangles and material slots), so the Model Viewer, the Files tab icon and glb export show the mesh. Skeletal meshes, collision and extra UV channels are not read yet
 - UEFN sound cues: a file named "..._Cue" (or one that holds a wave-player node) is now listed as a Sound Cue, with the cue icon, and opens in the Sound Cue viewer like on the Files tab, instead of being treated as a sound wave

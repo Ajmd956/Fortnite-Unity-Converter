@@ -145,6 +145,8 @@ function findUnderOtherRoot(parts, byRel, dirs) {
 function classify(name, rel, tokens) {
   const base = name.toLowerCase()
   for (const [pre, cls, cat] of PREFIX) if (base.startsWith(pre)) return { cls, cat, how: 'name' }
+  // Attenuation settings ("..._Att") only say how a sound fades with distance. They hold no audio
+  if (/_att(enuation)?$/.test(base)) return { cls: 'SoundAttenuation', cat: 'other', how: 'name' }
   // UEFN names a cue "<Sound>_Cue". It has no audio of its own, so it belongs in the Sound Cue viewer, not the wave player
   if (/_cue$/.test(base) || tokens.has('SoundNodeWavePlayer')) return { cls: 'SoundCue', cat: 'sound', how: 'name' }
   const parts = slash(rel).toLowerCase().split('/')

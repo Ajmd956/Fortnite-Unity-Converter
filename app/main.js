@@ -277,6 +277,7 @@ function catOf(c) {
   if (c === 'Skeleton') return 'Skeleton'
   if (c === 'PoseAsset') return 'PoseAsset'
   if (/^(Anim|BlendSpace)/.test(c) && !/Blueprint/.test(c)) return 'Animation'
+  if (c === 'SoundAttenuation') return 'Other'
   if (/^Sound/.test(c)) return 'Sound'
   if (/^Font/.test(c)) return 'Font'
   if (c === 'World') return 'Map'
@@ -2582,7 +2583,9 @@ async function previewExport(kind, p) {
 
 async function previewExportInner(kind, p) {
   const stem = p.slice(p.lastIndexOf('/') + 1).split('.')[0].replace(/[^A-Za-z0-9_\-]/g, '_').slice(0, 60)
-  const id = crypto.createHash('sha1').update(kind + (kind === 'banner' ? '#2048' : '') + '\t' + p).digest('hex').slice(0, 10)
+  // '#2' retires sounds cached before the UEFN wave fix; the stamp retires UEFN previews after Refresh
+  const salt = (kind === 'sound' ? '#2' : '') + (fileSource === 'uefn' && settings.uefnStamp ? '#' + settings.uefnStamp : '')
+  const id = crypto.createHash('sha1').update(kind + (kind === 'banner' ? '#2048' : '') + salt + '\t' + p).digest('hex').slice(0, 10)
   const dir = path.join(previewDir, kind, id + '_' + stem)
   if (settings.previewCache !== false) {
     const hit = fs.existsSync(dir) ? pickPreviewFile(dir, kind) : ''
@@ -3688,7 +3691,7 @@ ipcMain.handle('uefn:pick', async () => {
   return r.canceled || !r.filePaths.length ? '' : r.filePaths[0]
 })
 
-ipcMain.handle('uefn:scan', async (_e, folder) => {
+ipcMain.handle('uefn:scan', async (_e, folder, fresh) => {
   folder = String(folder || settings.uefnFolder || '').trim()
   if (!folder || !fs.existsSync(folder) || !fs.statSync(folder).isDirectory()) return { ok: false, error: 'Pick a folder that exists first.' }
   try {
@@ -3700,7 +3703,14 @@ ipcMain.handle('uefn:scan', async (_e, folder) => {
     store.save(settingsFile, settings)
     // The helper reads the folder when it starts, so a different folder or project-name list means a restart on the next conversion
     const wanted = result.folder + '|' + result.roots.join(',') + '|' + (result.otherRoots || []).join(',')
-    if (typeServer && wanted !== looseMounted) {
+    // Refresh reads everything again: the helper restarts and failed icons and old previews are retried
+    if (fresh) {
+      settings = Object.assign({}, settings, { uefnStamp: Date.now() })
+      store.save(settingsFile, settings)
+      thumbFailed.clear()
+      thumbFails.clear()
+    }
+    if (typeServer && (fresh || wanted !== looseMounted)) {
       stopTypeServer()
       looseMounted = ''
     }

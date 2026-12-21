@@ -62,6 +62,26 @@ static class WavFile
         return wav;
     }
 
+    // A 16-bit wave tagged 65535 holds, for every frame, each channel's change from its previous sample, plus 128, as a 16-bit
+    // value (wrapping). All the low bytes come first, then all the high bytes. Each channel's previous sample starts at 128.
+    static byte[] UndoDeltaPlanes16(byte[] data, int channels)
+    {
+        if (channels < 1) return data;
+        var half = data.Length / 2;
+        var samples = half - half % channels;
+        var previous = new int[channels];
+        Array.Fill(previous, 128);
+        var pcm = new byte[samples * 2];
+        for (var i = 0; i < samples; i++)
+        {
+            var channel = i % channels;
+            var delta = data[i] | data[half + i] << 8;
+            previous[channel] = (previous[channel] + delta - 128) & 0xFFFF;
+            BinaryPrimitives.WriteUInt16LittleEndian(pcm.AsSpan(i * 2), (ushort)previous[channel]);
+        }
+        return pcm;
+    }
+
     static List<Part> Parse(byte[] raw, out string failure)
     {
         failure = string.Empty;
@@ -75,6 +95,7 @@ static class WavFile
             var part = new Part();
             var hasFormat = false;
             var hasData = false;
+            var packed = false;
             var p = pos + 12;
             while (p + 8 <= end)
             {
@@ -90,7 +111,9 @@ static class WavFile
                     part.Rate = BinaryPrimitives.ReadInt32LittleEndian(raw.AsSpan(body + 4));
                     part.Bits = BinaryPrimitives.ReadUInt16LittleEndian(raw.AsSpan(body + 14));
                     if (part.Tag == 0xFFFE) part.Tag = length >= 26 ? BinaryPrimitives.ReadUInt16LittleEndian(raw.AsSpan(body + 24)) : 1;
-                    // UEFN waves carry tag 0xFFFF with a plain 16-byte format chunk: it is ordinary PCM (32-bit ones are float)
+                    // UEFN waves carry tag 0xFFFF with a plain 16-byte format chunk. The 16-bit ones are stored delta-coded and split
+                    // into byte planes (see UndoDeltaPlanes16); the others are passed through as PCM (32-bit as float)
+                    packed = part.Tag == 0xFFFF && part.Bits == 16;
                     if (part.Tag == 0xFFFF) part.Tag = part.Bits == 32 ? 3 : 1;
                     hasFormat = true;
                 }
@@ -101,6 +124,7 @@ static class WavFile
                 }
                 p = body + length + (length & 1);
             }
+            if (packed && hasData) part.Data = UndoDeltaPlanes16(part.Data, part.Channels);
             if (hasFormat && hasData) parts.Add(part);
             else failure += (failure.Length > 0 ? "; " : "") + "RIFF at " + pos + " has " + (hasFormat ? "" : "no fmt ") + (hasData ? "" : "no data");
             pos = end + (end & 1);
