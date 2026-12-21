@@ -3670,6 +3670,97 @@ def low_res_texture_warnings(tr, tex_info):
     return out
 
 
+TINT_MIN_CHROMA = 8.0
+
+
+def texture_stats(path):
+    try:
+        from PIL import Image
+    except ImportError:
+        return None
+    try:
+        with Image.open(path) as im:
+            img = im.convert("RGBA")
+            if img.size[0] * img.size[1] > 1 << 18:
+                img = img.resize((min(img.size[0], 512), min(img.size[1], 512)))
+            data = img.tobytes()
+    except Exception:
+        return None
+    blank = True
+    total = 0
+    seen = 0
+    for r, g, b, a in zip(data[0::4], data[1::4], data[2::4], data[3::4]):
+        if r or g or b or a:
+            blank = False
+        if a:
+            total += max(r, g, b) - min(r, g, b)
+            seen += 1
+    return {"blank": blank, "chroma": total / seen if seen else 0.0}
+
+
+def apply_texture_tints(folder, shader_name, tr):
+    tex_dir = os.path.join(folder, "Textures")
+    path = os.path.join(folder, shader_name + ".shader")
+    if not os.path.isdir(tex_dir) or not os.path.exists(path):
+        return
+    stats = {}
+    for k, v in tr.textures.items():
+        if v.get("normal"):
+            continue
+        name = os.path.basename(k).split(".")[0]
+        png = os.path.join(tex_dir, name + ".png")
+        if not os.path.exists(png):
+            continue
+        st = texture_stats(png)
+        if not st:
+            continue
+        st["name"] = name
+        stats[v["prop"]] = st
+        if st["blank"]:
+            tr.warn("texture %s was exported completely blank (every pixel is 0, alpha included), so its data could not be read. Anything that reads it, such as a color ramp or a mask, will be black or missing. Export it again; if it is still blank, send its .0.bin from the uefn-dump folder" % name)
+    tints = {prop: st for prop, st in stats.items() if not st["blank"] and st["chroma"] >= TINT_MIN_CHROMA}
+    if not tints:
+        return
+    with open(path, encoding="utf-8") as fh:
+        text = fh.read()
+    sample_of = {m.group(1): m.group(2) for m in re.finditer(r"float4 (v\d+) = (?:FPU_TEX2D\w*|tex2D\w*)\((_\w+),", text)}
+    made = {}
+
+    def rewrite(m):
+        st = tints.get(sample_of.get(m.group(3)))
+        if not st:
+            return m.group(0)
+        label = re.sub(r"^T_", "", st["name"])
+        label = nice_label(label) + " Tint"
+        pname = "_K_Tint_" + ident(st["name"])
+        made[pname] = label
+        return "%sfloat3 %s = %s.rgb * %s.rgb;" % (m.group(1), m.group(2), m.group(3), pname)
+
+    new_text = re.sub(r"^([ \t]*)float3 (v\d+) = (v\d+)\.rgb;", rewrite, text, flags=re.M)
+    if not made:
+        return
+    decl = re.search(r"^[ \t]*(?:UNITY_DECLARE_TEX2D\w*|sampler2D)\b", new_text, re.M)
+    head = re.search(r"Properties\s*\{\n", new_text)
+    if not decl or not head:
+        return
+    indent = re.match(r"[ \t]*", decl.group(0)).group(0)
+    decls = "".join("%sfloat4 %s;\n" % (indent, n) for n in made)
+    new_text = new_text[:decl.start()] + decls + new_text[decl.start():]
+    last_k = None
+    for m in re.finditer(r"^[ \t]*\[HDR\][ \t]+_K_\w+[ \t]*\(.*\n", new_text, re.M):
+        last_k = m
+    lines = "".join('        [HDR] %s ("%s", Color) = (1.0, 1.0, 1.0, 1.0)\n' % (n, lb.replace('"', "'")) for n, lb in made.items())
+    if last_k:
+        new_text = new_text[:last_k.end()] + lines + new_text[last_k.end():]
+    else:
+        new_text = new_text[:head.end()] + "        [Header(Colors)]\n" + lines + "        [Space(6)]\n" + new_text[head.end():]
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(new_text)
+    for n, lb in made.items():
+        tr.props.setdefault(n, {"kind": "vector", "default": [1.0, 1.0, 1.0, 1.0], "label": lb, "color": True})
+    tr.notes.append("colors: %d textures carry color, so each has a Tint picker under Colors (white leaves the texture unchanged, black removes its color): %s" % (len(made), "; ".join(sorted(made.values()))))
+
+
 def export_textures(src, tr, folder):
     tex_dir = os.path.join(folder, "Textures")
     src.prefetch_textures([v["path"] for v in tr.textures.values()])
@@ -4280,6 +4371,7 @@ def convert(src, material=None, graph=None, entry_file=None, name=None, out=".",
                          "nearest": bool(info.get("Nearest")),
                          "stack": bool(v.get("sheet")) or str(info.get("Kind", "2d")).lower() != "2d"})
     copied, missing, kept = export_textures(src, tr, folder)
+    apply_texture_tints(folder, shader_name, tr)
     for w in low_res_texture_warnings(tr, tex_info):
         tr.warn(w)
         print("  low-res texture: %s" % w)
