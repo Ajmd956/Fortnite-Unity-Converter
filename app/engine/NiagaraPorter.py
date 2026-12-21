@@ -744,6 +744,36 @@ def initial_ranges(r):
 MIN_SHAPE_POINTS = 20
 
 
+def fit_line_or_cone(pts, center, ext):
+    """Points on one straight line (in any direction), or filling a round cone from its tip. None otherwise."""
+    u, s, vt = np.linalg.svd(pts - pts.mean(axis=0), full_matrices=False)
+    base = {"center": [r4(v) for v in center], "extent": [r4(v) for v in ext], "n": int(len(pts))}
+    if s[0] > 0 and s[1] < 0.02 * s[0]:
+        along = (pts - center) @ vt[0]
+        mid = center + vt[0] * (along.max() + along.min()) / 2.0
+        return dict(base, kind="line", center=[r4(v) for v in mid], dir=[r4(v) for v in vt[0]], half=r4((along.max() - along.min()) / 2.0))
+    for axis in range(3):
+        i, j = [k for k in range(3) if k != axis]
+        if min(ext[i], ext[j]) < 1.0 or ext[axis] < 1.0 or min(ext[i], ext[j]) < 0.8 * max(ext[i], ext[j]):
+            continue
+        radius = float(max(ext[i], ext[j]))
+        rho = np.hypot(pts[:, i] - center[i], pts[:, j] - center[j]) / radius
+        for sign in (1.0, -1.0):
+            h = sign * (pts[:, axis] - center[axis]) / (2.0 * ext[axis]) + 0.5      # 0 at the narrow end of the box, 1 at the wide end
+            low, top = h < 1.0 / 3.0, h > 0.85
+            if not low.any() or not top.any() or rho[low].max() > 0.75 or rho[top].max() < 0.75:
+                continue
+            # few points are born near a cone's tip, so the tip can lie a little past the lowest one
+            for past in np.arange(0.0, 0.36, 0.05):
+                if (rho <= (h + past) / (1.0 + past) + 0.08).mean() >= 0.98:
+                    apex = center.copy()
+                    apex[axis] = center[axis] - sign * ext[axis] * (1.0 + 2.0 * past)
+                    direction = [0.0, 0.0, 0.0]
+                    direction[axis] = sign
+                    return dict(base, kind="cone", center=[r4(v) for v in apex], dir=direction, half=r4(ext[axis] * (1.0 + past)), radius=r4(radius))
+    return None
+
+
 def fit_position_shape(r):
     """Which spawn shape the born positions came from. The positions of every birth are scaled by the box that holds them
     (per axis, so a squashed shape still reads as round), then the distance from the centre says what the cloud is: nearly
@@ -762,6 +792,9 @@ def fit_position_shape(r):
     big = float(ext.max())
     if big < 1.0:
         return {"kind": "point", "center": [r4(v) for v in center], "extent": [0.0, 0.0, 0.0], "n": int(len(pts))}
+    other = fit_line_or_cone(pts, center, ext)
+    if other:
+        return other
     live = ext > 0.02 * big
     q = np.zeros_like(pts)
     q[:, live] = (pts[:, live] - center[live]) / ext[live]
@@ -774,6 +807,12 @@ def fit_position_shape(r):
     inner = float(np.percentile(dist, 5))
     median = float(np.median(dist))
     out = {"center": [r4(v) for v in center], "extent": [r4(v) for v in ext], "n": int(len(pts)), "inner": r4(min(max(inner, 0.0), 1.0))}
+    # on the edges of a box (or the outline of a rectangle): every point is at the limit on all free axes but one
+    at_limit = (np.abs(q[:, live]) > 0.97).sum(axis=1)
+    if dims >= 2 and float((at_limit >= dims - 1).mean()) >= 0.95 and float((at_limit == dims - 1).mean()) >= 0.5:
+        inside = np.abs(q[:, live]).min(axis=1)
+        if float(np.percentile(inside, 75)) < 0.95:      # they run along the edges, not only the corners
+            return dict(out, kind="edges")
     if dims == 3:
         if outside <= 0.08:
             out["kind"] = "shell" if inner > 0.8 else "sphere"

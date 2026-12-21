@@ -516,6 +516,20 @@ class Camera:
         return properties
 
 
+def stand_in_curl(size=32):
+    """A tiling, swirling field (the curl of a few periodic waves) for a curl noise texture the export does not hold."""
+    rng = np.random.default_rng(32)
+    axis = np.arange(size) * (2.0 * np.pi / size)
+    z, y, x = np.meshgrid(axis, axis, axis, indexing="ij")
+    value = np.zeros((size, size, size, 3))
+    for _ in range(12):
+        k = rng.integers(-3, 4, 3)
+        amp = np.cross(k, rng.normal(size=3))      # at right angles to k: no divergence
+        value += amp * np.cos(k[0] * x + k[1] * y + k[2] * z + rng.uniform(0, 2 * np.pi))[..., None]
+    value /= max(float(np.sqrt((value ** 2).sum(axis=3).mean())), 1e-9)
+    return value.astype(F)
+
+
 class VectorField:
     """A vector field (a grid of vectors over a box), sampled as the engine's CPU scripts do:
     between the eight cells around a position, the grid repeating along the axes it tiles on."""
@@ -523,6 +537,16 @@ class VectorField:
     def __init__(self, system, kind, props):
         path = str((props.get("Field") or {}).get("ObjectPath") or "").rpartition(".")[0]
         field = system.fields.get(path)
+        if field is None and "curl" in path.rsplit("/", 1)[-1].lower():
+            if not hasattr(system, "stand_in_fields"):
+                system.stand_in_fields = set()
+            system.stand_in_fields.add(path.rsplit("/", 1)[-1].split(".")[0])
+            self.size = np.array([32, 32, 32], np.int64)
+            self.cells = stand_in_curl()
+            self.low = np.array([-16.0, -16.0, -16.0], F)
+            self.span = np.array([32.0, 32.0, 32.0], F)
+            self.tiles = np.array([True, True, True])
+            return
         if field is None:
             raise Unsupported("VectorField.SampleField (%s isn't with the export)" % (path.rsplit("/", 1)[-1] or "its field"))
         self.size = np.array(field["Size"], np.int64)

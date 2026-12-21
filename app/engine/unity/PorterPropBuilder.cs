@@ -680,6 +680,37 @@ public static partial class PorterPropBuilder
             log.Add("SHAPE " + name + ": Unity Sphere (" + (kind == "shell" ? "surface" : "filled") + "), radius " + (rad * CmToM).ToString("0.###") + " m, scale " + shape.scale.ToString("0.###") + ", fitted to where the replay's particles were born");
             return true;
         }
+        if (kind == "edges")
+        {
+            shape.shapeType = ParticleSystemShapeType.BoxEdge;
+            shape.boxThickness = Vector3.zero;
+            Vector3 full = P(ext) * (2f * CmToM);
+            shape.scale = new Vector3(Mathf.Max(full.x, 0.001f), Mathf.Max(full.y, 0.001f), Mathf.Max(full.z, 0.001f));
+            log.Add("SHAPE " + name + ": Unity BoxEdge, fitted to where the replay's particles were born");
+            return true;
+        }
+        if (kind == "line")
+        {
+            shape.shapeType = ParticleSystemShapeType.SingleSidedEdge;
+            shape.radius = Mathf.Max(0.0001f, (float)N(f["half"], 0) * CmToM);
+            shape.scale = Vector3.one;
+            shape.rotation = Quaternion.FromToRotation(Vector3.right, P(V3(f["dir"]))).eulerAngles;
+            log.Add("SHAPE " + name + ": Unity Edge (a line), fitted to where the replay's particles were born");
+            return true;
+        }
+        if (kind == "cone")
+        {
+            float length = (float)N(f["half"], 0) * 2f, wide = (float)N(f["radius"], 0);
+            shape.shapeType = ParticleSystemShapeType.ConeVolume;
+            shape.angle = Mathf.Atan2(wide, length) * Mathf.Rad2Deg;
+            shape.radius = 0.0001f;
+            shape.radiusThickness = 1f;
+            shape.length = length * CmToM;
+            shape.scale = Vector3.one;
+            shape.rotation = Quaternion.LookRotation(P(V3(f["dir"]))).eulerAngles;
+            log.Add("SHAPE " + name + ": Unity Cone volume, angle " + shape.angle.ToString("0.#") + ", length " + shape.length.ToString("0.###") + " m, fitted to where the replay's particles were born (Unity spreads them a little differently inside it)");
+            return true;
+        }
         if (kind != "disc" && kind != "ring" && kind != "rect") return false;
         string thin = f.ContainsKey("thin") ? S(f["thin"]) : "z";
         float a, b;      // the two in-plane extents, in the shape's own x and y

@@ -820,9 +820,9 @@ def scripted_emitter_spec(loader, system, em, seconds):
     if "Position" in init:
         mods["position"] = span3(init["Position"])
         fit = em.get("positionShape")
-        if fit and fit.get("kind") in ("sphere", "shell", "disc", "ring", "rect"):
+        if fit and fit.get("kind") in ("sphere", "shell", "disc", "ring", "rect", "line", "edges", "cone"):
             mods["positionShape"] = fit
-            note("INFERRED", name + ": spawn positions form a " + {"sphere": "filled sphere", "shell": "sphere surface", "disc": "flat disc", "ring": "flat ring", "rect": "flat rectangle"}[fit["kind"]] + " (" + str(fit["n"]) + " births), so Unity uses that shape instead of a box")
+            note("INFERRED", name + ": spawn positions form a " + {"sphere": "filled sphere", "shell": "sphere surface", "disc": "flat disc", "ring": "flat ring", "rect": "flat rectangle", "line": "straight line", "edges": "set of box edges", "cone": "filled cone"}[fit["kind"]] + " (" + str(fit["n"]) + " births), so Unity uses that shape instead of a box")
         if em["local"] is False:
             note("INFERRED", name + ": world-space emitter, simulated in Unity world space")
     if "SpriteRotation" in init and sprite:
@@ -1097,6 +1097,8 @@ def run_system(source, path, out, name, scripts=None, seconds=6.0):
     except RuntimeError as ex:
         sys.exit(str(ex))
     system, summaries, skipped = NiagaraPorter.replay(NiagaraPorter.to_exports(dump), sysname, path, seconds)
+    for field in sorted(getattr(system, "stand_in_fields", set())):
+        note("APPROX", field + ": this curl noise field is not in the export, so a generated curl noise stands in for it; the motion is similar in kind, not the same")
     emitters = []
     for em in summaries:
         if em["name"] in stateless:
