@@ -67,6 +67,31 @@ function parseCompare(text, who) {
 const near = (a, b, rel, abs) => Math.abs(a - b) <= Math.max(abs, rel * Math.max(Math.abs(a), Math.abs(b)))
 const f2 = v => (Math.abs(v) >= 100 ? v.toFixed(0) : Number(v.toPrecision(3))).toString()
 
+// The Unreal mesh sizes are written in Unreal's axes (x, y, z with z up) and without the renderer's own mesh scale.
+// Unity measures x, up, depth with that scale applied, so convert before comparing. Also works on reports already saved
+function unrealCompare(base) {
+  const text = fs.readFileSync(base + '.particlediag.txt', 'utf8')
+  const out = parseCompare(text, 'Unreal')
+  const mesh = new Set(text.split(/\r?\n/).filter(l => l.includes('(particle mesh scale')).map(l => { const m = l.match(COMPARE_LINE); return m ? norm(m[2]) : '' }))
+  const scales = new Map()
+  const walk = o => {
+    if (!o || typeof o !== 'object') return
+    if (o.name && Array.isArray(o.renderers)) {
+      const r = o.renderers.find(x => x && x.type === 'Mesh' && Array.isArray(x.meshScale))
+      if (r) scales.set(norm(o.name), r.meshScale.map(Math.abs))
+    }
+    Object.values(o).forEach(walk)
+  }
+  try { walk(JSON.parse(fs.readFileSync(base + '.propspec.json', 'utf8'))) } catch (e) {}
+  for (const row of out.values()) {
+    const key = norm(row.name)
+    if (!mesh.has(key) || !row.size || row.size.length !== 3) continue
+    const s = scales.get(key) || [1, 1, 1]
+    row.size = [row.size[0] * s[0], row.size[2] * s[2], row.size[1] * s[1]]
+  }
+  return out
+}
+
 function readback(dir, reportFile) {
   const base = reportFile.replace(/\.particlereport\.json$/i, '')
   const diagFile = base + '.particlediag.txt', rbFile = base + '.unityreadback.txt'
@@ -74,7 +99,7 @@ function readback(dir, reportFile) {
   if (!fs.existsSync(diagFile)) return { state: 'none' }
   // A readback older than the report belongs to an earlier conversion
   if (fs.statSync(rbFile).mtimeMs < fs.statSync(reportFile).mtimeMs - 2000) return { state: 'stale' }
-  const un = parseCompare(fs.readFileSync(diagFile, 'utf8'), 'Unreal')
+  const un = unrealCompare(base)
   const uy = parseCompare(fs.readFileSync(rbFile, 'utf8'), 'Unity')
   if (!un.size || !uy.size) return { state: 'empty', unreal: un.size, unity: uy.size }
   const rows = []
@@ -304,4 +329,4 @@ function list(root) {
   return out
 }
 
-module.exports = { run, describe, findings, ask, load, list, parseCompare, readback }
+module.exports = { run, describe, findings, ask, load, list, parseCompare, unrealCompare, readback }

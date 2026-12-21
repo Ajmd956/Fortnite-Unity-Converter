@@ -3753,7 +3753,7 @@ ipcMain.handle('particle:fix', async (_e, dir) => {
   stopped = false
   send('engine:state', { running: true, label: 'Fixing particle' })
   try {
-    const un = diagnose.parseCompare(fs.readFileSync(path.join(folder, base + '.particlediag.txt'), 'utf8'), 'Unreal')
+    const un = diagnose.unrealCompare(path.join(folder, base))
     if (!un.size) return { ok: false, error: 'The report holds no Unreal measurements to fix against.' }
     const rel = path.basename(folder)
     for (const n of ['Scripts', 'Shared']) syncTree(path.join(path.dirname(folder), n), path.join(proj, 'Assets', rootName, n))
@@ -3764,6 +3764,7 @@ ipcMain.handle('particle:fix', async (_e, dir) => {
     fs.writeFileSync(path.join(proj, 'PorterFixTargets.txt'), ['Assets/' + rootName + '/' + rel + '/' + base + '.prefab'].concat(rows).join('\n'))
     const out = path.join(proj, 'PorterParticleFix.txt')
     fs.rmSync(out, { force: true })
+    for (const ext of ['.prefab', '.prefab.meta']) fs.rmSync(path.join(folder, base + '_Fixed' + ext), { force: true })
     await runUnity(exe, ['-batchmode', '-quit', '-logFile', path.join(proj, 'particle_fix.log'), '-projectPath', proj, '-executeMethod', 'PorterParticleFix.Run'])
     if (!fs.existsSync(out)) return { ok: false, error: 'Unity did not finish. See ' + path.join(proj, 'particle_fix.log') }
     for (const ext of ['.prefab', '.prefab.meta']) {

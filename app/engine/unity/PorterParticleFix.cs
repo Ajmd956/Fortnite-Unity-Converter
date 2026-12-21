@@ -23,11 +23,13 @@ public class PorterParticleFix
             var targets = lines.Skip(1).Select(l => l.Split('|')).Select(p => new T { name = Norm(p[0]), t = float.Parse(p[1], CultureInfo.InvariantCulture), alive = int.Parse(p[2]), spread = Nums(p[3]), size = Nums(p[4]) }).ToList();
             var go = (GameObject)PrefabUtility.InstantiatePrefab(AssetDatabase.LoadAssetAtPath<GameObject>(path));
             bool changed = false;
+            AssetDatabase.DeleteAsset(path.Substring(0, path.Length - ".prefab".Length) + "_Fixed.prefab");
             foreach (var ps in go.GetComponentsInChildren<PS>(true))
             {
                 var want = targets.Where(x => x.name == Norm(ps.name)).ToList();
+                if (want.Count == 0 && ps.name.Contains("_Renderer")) continue; // a copy of another system, changed along with it
                 if (want.Count == 0) { skipped.AppendLine(ps.name + ": no Unreal measurement for it"); continue; }
-                bool autoSeed = ps.useAutoRandomSeed; ps.useAutoRandomSeed = false;
+                bool autoSeed = ps.useAutoRandomSeed; uint seed = ps.randomSeed; ps.useAutoRandomSeed = false;
                 var snap = new Snap(ps);
                 var k = Knobs.Select(_ => 1f).ToArray();
                 var best = Errors(ps, want);
@@ -43,14 +45,16 @@ public class PorterParticleFix
                             var e = Errors(ps, want);
                             // never trade a value that already matched for a better total
                             bool broke = e.Where((v, n) => best[n] <= 0.25f && v > 0.25f).Any();
-                            if (!broke && e.Sum() < best.Sum() * 0.98f) { best = e; pick = k[i]; }
+                            if (!broke && e.Sum() < best.Sum() * 0.95f) { best = e; pick = k[i]; }
                         }
                         k[i] = pick; snap.Apply(ps, k);
                         if (pick != keep) moved = true;
                     }
                     if (!moved) break;
                 }
-                ps.useAutoRandomSeed = autoSeed;
+                ps.randomSeed = seed; ps.useAutoRandomSeed = autoSeed;
+                foreach (var copy in go.GetComponentsInChildren<PS>(true).Where(c => c.name.StartsWith(ps.name + "_Renderer")))
+                    new Snap(copy).Apply(copy, k);
                 for (int i = 0; i < k.Length; i++)
                     if (k[i] != 1f) { changed = true; fixedLog.AppendLine(ps.name + ": " + Knobs[i] + " x" + k[i].ToString("0.###")); }
                 int bad = best.Count(v => v > 0.25f);
@@ -72,18 +76,28 @@ public class PorterParticleFix
     {
         var errors = new List<float>();
         var buf = new PS.Particle[Mathf.Max(1, ps.main.maxParticles)];
+        const int Seeds = 8;
         foreach (var w in want)
         {
-            ps.Simulate(w.t, false, true);
-            int n = ps.GetParticles(buf);
-            Vector3 lo = n > 0 ? buf[0].position : Vector3.zero, hi = lo, size = Vector3.zero;
-            for (int i = 0; i < n; i++) { lo = Vector3.Min(lo, buf[i].position); hi = Vector3.Max(hi, buf[i].position); size += buf[i].GetCurrentSize3D(ps); }
-            if (n > 0) size /= n;
-            errors.Add(Mathf.Abs(n - w.alive) / Mathf.Max(w.alive, 2f));
+            float alive = 0f; Vector3 spread = Vector3.zero, mean = Vector3.zero; int filled = 0;
+            for (uint seed = 1; seed <= Seeds; seed++)
+            {
+                ps.Stop(false, ParticleSystemStopBehavior.StopEmittingAndClear);
+                ps.randomSeed = seed;
+                ps.Simulate(w.t, false, true);
+                int n = ps.GetParticles(buf);
+                alive += n;
+                if (n == 0) continue;
+                Vector3 lo = buf[0].position, hi = lo, size = Vector3.zero;
+                for (int i = 0; i < n; i++) { lo = Vector3.Min(lo, buf[i].position); hi = Vector3.Max(hi, buf[i].position); size += buf[i].GetCurrentSize3D(ps); }
+                spread += hi - lo; mean += size / n; filled++;
+            }
+            if (filled > 0) { spread /= filled; mean /= filled; }
+            errors.Add(Mathf.Abs(alive / Seeds - w.alive) / Mathf.Max(w.alive, 2f));
             for (int a = 0; a < 3; a++)
             {
-                if (w.spread != null) errors.Add(Mathf.Abs(hi[a] - lo[a] - w.spread[a]) / Mathf.Max(w.spread[a], 0.2f));
-                if (w.size != null && a < w.size.Length) errors.Add(Mathf.Abs(size[a] - w.size[a]) / Mathf.Max(w.size[a], 0.02f));
+                if (w.spread != null) errors.Add(Mathf.Abs(spread[a] - w.spread[a]) / Mathf.Max(w.spread[a], 0.2f));
+                if (w.size != null && a < w.size.Length) errors.Add(Mathf.Abs(mean[a] - w.size[a]) / Mathf.Max(w.size[a], 0.02f));
             }
         }
         ps.Stop(false, ParticleSystemStopBehavior.StopEmittingAndClear);
