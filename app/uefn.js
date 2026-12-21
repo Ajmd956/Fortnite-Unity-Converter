@@ -142,6 +142,8 @@ function findUnderOtherRoot(parts, byRel, dirs) {
   return -1
 }
 
+const SHORT_CLASSES = /^(Blueprint|WidgetBlueprint|AnimBlueprint|ControlRigBlueprint|NiagaraSystem|NiagaraEmitter|NiagaraScript|ParticleSystem|StaticMesh|SkeletalMesh|SoundWave|SoundCue|SoundAttenuation|SoundClass|SoundMix|SoundSubmix|SoundConcurrency|MetaSoundSource|Material|MaterialInstanceConstant|MaterialFunction\w*|MaterialParameterCollection|Texture2D|TextureCube|Texture2DArray|VolumeTexture|TextureRenderTarget2D|AnimSequence|AnimMontage|BlendSpace|PoseAsset|Skeleton|PhysicsAsset|CurveFloat|CurveLinearColor|CurveVector|DataTable|DataAsset|World|UserDefinedEnum|UserDefinedStruct)$/
+
 // What the file says it is: the asset list in its header holds the asset's name followed by its class path.
 // Returns the class name ("Blueprint", "NiagaraSystem"...) or null when the header has no such entry.
 function ownClass(buf, name) {
@@ -152,9 +154,12 @@ function ownClass(buf, name) {
     const p = i + want.length
     if (p + 4 > buf.length) break
     const len = buf.readInt32LE(p)
-    if (len < 10 || len > 256 || p + 4 + len > buf.length) continue
-    const m = buf.toString('latin1', p + 4, p + 3 + len).match(/^\/Script\/\w+\.(\w+)$/)
+    if (len < 4 || len > 256 || p + 4 + len > buf.length) continue
+    const value = buf.toString('latin1', p + 4, p + 3 + len)
+    const m = value.match(/^\/Script\/\w+\.(\w+)$/)
     if (m) return m[1]
+    // Files saved by older Unreal versions write the short class name. Only known ones count: other strings can follow a name too
+    if (SHORT_CLASSES.test(value)) return value
   }
   return null
 }
