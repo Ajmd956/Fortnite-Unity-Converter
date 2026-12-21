@@ -142,7 +142,40 @@ function findUnderOtherRoot(parts, byRel, dirs) {
   return -1
 }
 
-function classify(name, rel, tokens) {
+// What the file says it is: the asset list in its header holds the asset's name followed by its class path.
+// Returns the class name ("Blueprint", "NiagaraSystem"...) or null when the header has no such entry.
+function ownClass(buf, name) {
+  const text = buf.toString('latin1').toLowerCase()
+  const want = name.toLowerCase() + '\0'
+  for (let i = text.indexOf(want, 4); i >= 0; i = text.indexOf(want, i + 1)) {
+    if (buf.readInt32LE(i - 4) !== want.length) continue
+    const p = i + want.length
+    if (p + 4 > buf.length) break
+    const len = buf.readInt32LE(p)
+    if (len < 10 || len > 256 || p + 4 + len > buf.length) continue
+    const m = buf.toString('latin1', p + 4, p + 3 + len).match(/^\/Script\/\w+\.(\w+)$/)
+    if (m) return m[1]
+  }
+  return null
+}
+
+function categoryOf(cls) {
+  if (/^(NiagaraSystem|NiagaraEmitter|NiagaraScript|ParticleSystem)$/.test(cls)) return 'particle'
+  if (/^(StaticMesh|SkeletalMesh)$/.test(cls)) return 'mesh'
+  if (/^(SoundWave|SoundCue)$/.test(cls)) return 'sound'
+  if (/^(Material|MaterialInstanceConstant|MaterialFunction\w*|MaterialParameterCollection)$/.test(cls)) return 'shader'
+  if (/^(Texture2D|TextureCube|Texture2DArray|VolumeTexture)$/.test(cls)) return 'texture'
+  return 'other'
+}
+
+function classify(name, rel, tokens, own) {
+  if (own) return { cls: own, cat: categoryOf(own), how: 'class' }
+  // No entry to read, so guess. A Blueprint, particle or mesh refers to sounds and materials, never the other way round
+  const prefixed = PREFIX.find(x => name.toLowerCase().startsWith(x[0]))
+  if (!prefixed) {
+    for (const cls of ['WidgetBlueprint', 'AnimBlueprint', 'Blueprint', 'BlueprintGeneratedClass']) if (tokens.has(cls)) return { cls: cls === 'BlueprintGeneratedClass' ? 'Blueprint' : cls, cat: 'other', how: 'contents' }
+    for (const cls of ['NiagaraSystem', 'NiagaraEmitter', 'ParticleSystem', 'SkeletalMesh', 'StaticMesh']) if (tokens.has(cls)) return { cls, cat: categoryOf(cls), how: 'contents' }
+  }
   const base = name.toLowerCase()
   for (const [pre, cls, cat] of PREFIX) if (base.startsWith(pre)) return { cls, cat, how: 'name' }
   // Attenuation settings ("..._Att") only say how a sound fades with distance. They hold no audio
@@ -213,19 +246,23 @@ async function scan(folder, onProgress) {
       let tokens = new Set()
       let failed = ''
       let viaNames = false
+      let own = null
+      const name = path.basename(f.rel).replace(PACKAGE_EXT, '')
       try {
         const head = await readHead(f.full, f.size)
         if (!version) version = Object.assign({ file: f.rel }, packageVersion(head) || { error: 'header too short' })
         const names = readNameTable(head)
         if (names) { tokens = new Set(names); viaNames = true } else tokens = tokensOf(head)
+        own = ownClass(head, name)
+        // a large header can put the asset list past the first block
+        if (!own && f.size > head.length && f.size <= 32 * 1024 * 1024) own = ownClass(await fs.promises.readFile(f.full), name)
       } catch (e) { failed = e.message }
       if (viaNames) nameTableFiles++
       else if (!failed) textReadFiles++
       done++
       if (onProgress && done % 25 === 0) onProgress(done, files.length)
-      const name = path.basename(f.rel).replace(PACKAGE_EXT, '')
       if (tokens.has('ObjectRedirector') && f.size < 4096) { redirectors++; continue }
-      const c = classify(name, f.rel, tokens)
+      const c = classify(name, f.rel, tokens, own)
       const missing = { project: [], game: [], engine: [], skipped: [] }
       const self = slash(f.rel).replace(PACKAGE_EXT, '').toLowerCase()
       for (const t of tokens) {
