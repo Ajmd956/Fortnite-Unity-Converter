@@ -5,7 +5,7 @@ namespace FortnitePorting.MaterialPorter;
 // This file depends on nothing from the app, so it can be tested on its own.
 static class EditorPixels
 {
-    public static (int Width, int Height, byte[] Pixels, bool Bgra, bool Delta)? Read(byte[] raw, string format, int width, int height)
+    public static (int Width, int Height, byte[] Pixels, bool Bgra, bool Delta)? Read(byte[] raw, string format, int width, int height, bool deltaCoded = false)
     {
         if (raw is null || raw.Length < 16) return null;
         var at = format.LastIndexOf("TSF_", StringComparison.OrdinalIgnoreCase);
@@ -40,8 +40,7 @@ static class EditorPixels
         var size = kind == "G8" ? 1 : kind == "G16" ? 2 : kind is "BGRA8" or "RGBA8" ? 4 : 0;
         if (size == 0 || raw.Length < count * size) return null;
         var delta = false;
-        // seen only on 1024 wide grey sources, so only those are undone
-        if (kind == "G8" && width == 1024 && UndoRowDeltas(raw, width, height) is { } plain)
+        if (size <= 4 && UndoRowDeltas(raw, width, height, size, deltaCoded) is { } plain)
         {
             raw = plain;
             delta = true;
@@ -61,21 +60,43 @@ static class EditorPixels
         return (width, height, pixels, kind == "BGRA8", delta);
     }
 
-    // Some sources store each row as its difference from the row above, starting over every 32 rows. Returns the rebuilt
-    // rows only when they are far smoother from row to row than the stored bytes, so ordinary pixels are left alone
-    static byte[]? UndoRowDeltas(byte[] raw, int width, int height)
+    static byte[]? UndoRowDeltas(byte[] raw, int width, int height, int size, bool coded)
     {
-        var plain = raw.AsSpan(0, width * height).ToArray();
-        for (var y = 1; y < height; y++)
-            if (y % 32 != 0)
-                for (int i = y * width, end = i + width; i < end; i++) plain[i] += plain[i - width];
-        long stored = 0, rebuilt = 0;
-        for (var i = width; i < plain.Length; i++)
+        var stride = width * size;
+        var total = (long)stride * height;
+        if (height < 2 || raw.Length < total) return null;
+        var first = size == 2 ? 1 : 0;
+        var step = size == 2 ? 2 : 1;
+        long Rough(byte[] data)
         {
-            stored += Math.Abs(raw[i] - raw[i - width]);
-            rebuilt += Math.Abs(plain[i] - plain[i - width]);
+            long sum = 0;
+            for (var y = 1; y < height; y++)
+                for (int i = y * stride + first, end = (y + 1) * stride; i < end; i += step)
+                    sum += Math.Abs(data[i] - data[i - stride]);
+            return sum;
         }
-        return rebuilt * 3 < stored ? plain : null;
+        var stored = Rough(raw);
+        var periods = new List<int> { 32 };
+        var byCount = 32768 / width;
+        foreach (var p in new[] { byCount, 16, 64, 8, 128, 256, 512, height })
+            if (p >= 2 && p <= height && !periods.Contains(p)) periods.Add(p);
+        byte[]? best = null;
+        var bestRough = long.MaxValue;
+        foreach (var period in periods)
+        {
+            var plain = raw.AsSpan(0, (int)total).ToArray();
+            for (var y = 1; y < height; y++)
+                if (y % period != 0)
+                    for (int i = y * stride, end = i + stride; i < end; i++) plain[i] += plain[i - stride];
+            var rough = Rough(plain);
+            if (rough < bestRough)
+            {
+                bestRough = rough;
+                best = plain;
+            }
+        }
+        var accepted = coded ? bestRough * 3 < stored * 2 : bestRough * 3 < stored;
+        return accepted ? best : null;
     }
 
     // The 16-bit, float and RGBE source formats, brought down to 8 bits per channel. Float values outside 0..1 are clipped

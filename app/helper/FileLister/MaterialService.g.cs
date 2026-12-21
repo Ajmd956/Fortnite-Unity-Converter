@@ -774,7 +774,7 @@ public sealed class MaterialService
             }
         }
         catch { }
-        if (EditorPixels.Read(raw, format, sx, sy) is { } read && (!compression.Contains("UEDELTA") || read.Delta))
+        if (EditorPixels.Read(raw, format, sx, sy, compression.Contains("UEDELTA")) is { } read && (!compression.Contains("UEDELTA") || read.Delta))
         {
             LooseFolder.Out("[uefn-texture] " + tex.Name + ": read " + read.Width + "x" + read.Height + " from " + raw.Length + " bytes, source size " + sx + "x" + sy + ", format '" + format + "', compression '" + compression + "'" + (read.Delta ? ", row differences undone" : ""));
             return new CTexture(read.Width, read.Height, read.Bgra ? EPixelFormat.PF_B8G8R8A8 : EPixelFormat.PF_R8G8B8A8, read.Pixels);

@@ -1,4 +1,5 @@
 ## Version 3
+- UEFN textures: delta-coded color (BGRA8 and RGBA8) sources and 16-bit grey sources, and delta-coded sources of any width, are now read at full size instead of failing or falling back to the 256 px thumbnail. The block length is found by testing, so other block sizes are handled too
 - UEFN Files tab: the folder you picked is remembered and opened again automatically every time you come back, so you only press Browse to change it. If the saved folder is gone, the page says so
 - UEFN Files tab: the tab is greyed out until the API is ready, like Files, so it no longer opens and kicks you out while the API is still starting
 - UEFN textures: raw source images are read at full size again instead of falling back to the 256 px thumbnail, including grey sources stored as row differences
