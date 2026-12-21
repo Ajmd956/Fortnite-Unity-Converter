@@ -468,6 +468,7 @@ public static partial class PorterPropBuilder
 
         bool streamed = !isRibbon && !isLight && BuildColorStreams(ps, pr, mod, name, rends.Count > 0 ? D(rends[0]) : null);
         ApplyRendererSettings(pr, rends.Count > 0 ? D(rends[0]) : null, name);
+        if (!isRibbon && !isLight) AttachReplay(go, e, rends.Count > 0 ? D(rends[0]) : null, name);
         if (!streamed && mod.ContainsKey("scaleColor") && mod["scaleColor"] != null)
         {
             var values = L(D(mod["scaleColor"])["values"]);
@@ -2217,6 +2218,43 @@ public static partial class PorterPropBuilder
         var inst = new Material(src);
         AssetDatabase.CreateAsset(inst, path);
         return inst;
+    }
+
+    // The replay script is found by name, so this file still compiles in exports that do not ship it.
+    static void AttachReplay(GameObject go, Dictionary<string, object> e, Dictionary<string, object> rend, string name)
+    {
+        if (!e.ContainsKey("tracks") || e["tracks"] == null) return;
+        Type type = Type.GetType("PorterParticleReplay, Assembly-CSharp");
+        if (type == null) { log.Add("NOT APPLIED " + name + ": per-particle replay, PorterParticleReplay.cs is not in the project"); return; }
+        var tracks = D(e["tracks"]);
+        var born = new List<float>();
+        var life = new List<float>();
+        var start = new List<int>();
+        var data = new List<float>();
+        foreach (var o in L(tracks["particles"]))
+        {
+            var p = D(o);
+            born.Add((float)N(p["born"], 0));
+            life.Add((float)N(p["life"], 1));
+            start.Add(data.Count);
+            foreach (var v in L(p["data"])) data.Add((float)N(v, 0));
+        }
+        start.Add(data.Count);
+        bool isMesh = rend != null && !string.IsNullOrEmpty(rend.ContainsKey("mesh") ? S(rend["mesh"]) : "");
+        string rotation = S(tracks["rotation"]);
+        // a facing mode or a renderer rotation sits on top of the particle's orientation: keep what was built for those
+        if (rotation == "mesh" && ((rend.ContainsKey("facing") && S(rend["facing"]) != "Default") || (rend.ContainsKey("meshRotation") && rend["meshRotation"] != null && V3(rend["meshRotation"]).sqrMagnitude > 1e-6f)))
+            rotation = "built";
+        var replay = go.AddComponent(type);
+        type.GetField("born").SetValue(replay, born.ToArray());
+        type.GetField("life").SetValue(replay, life.ToArray());
+        type.GetField("start").SetValue(replay, start.ToArray());
+        type.GetField("data").SetValue(replay, data.ToArray());
+        type.GetField("duration").SetValue(replay, (float)N(tracks["duration"], 1));
+        type.GetField("loop").SetValue(replay, B(tracks["loop"], true));
+        type.GetField("mesh").SetValue(replay, isMesh);
+        type.GetField("rotationMode").SetValue(replay, rotation);
+        log.Add("APPLIED " + name + ": per-particle replay of " + born.Count + " particles (Play mode)");
     }
 
     static void ApplyRendererSettings(ParticleSystemRenderer pr, Dictionary<string, object> rend, string name)
