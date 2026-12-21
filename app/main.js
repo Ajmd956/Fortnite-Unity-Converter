@@ -2583,8 +2583,8 @@ async function previewExport(kind, p) {
 
 async function previewExportInner(kind, p) {
   const stem = p.slice(p.lastIndexOf('/') + 1).split('.')[0].replace(/[^A-Za-z0-9_\-]/g, '_').slice(0, 60)
-  // '#2' retires sounds cached before the UEFN wave fix; the stamp retires UEFN previews after Refresh
-  const salt = (kind === 'sound' ? '#2' : '') + (fileSource === 'uefn' && settings.uefnStamp ? '#' + settings.uefnStamp : '')
+  // '#2' retires sounds and textures cached before their UEFN fixes; the stamp retires UEFN previews after Refresh
+  const salt = (kind === 'sound' || kind === 'texture' || kind === 'thumb' ? '#2' : '') + (fileSource === 'uefn' && settings.uefnStamp ? '#' + settings.uefnStamp : '')
   const id = crypto.createHash('sha1').update(kind + (kind === 'banner' ? '#2048' : '') + salt + '\t' + p).digest('hex').slice(0, 10)
   const dir = path.join(previewDir, kind, id + '_' + stem)
   if (settings.previewCache !== false) {

@@ -491,7 +491,7 @@ public sealed class MaterialService
     }
 
     /// <summary>Bumped when what a cached texture file holds changes.</summary>
-    const int TextureCacheVersion = 4;      // 4: uncooked textures use the full editor image, not the 256 px thumbnail
+    const int TextureCacheVersion = 5;      // 5: uncooked textures with no stored format are read at full size
 
     /// <summary>
     /// Textures made here, not in the game (a LEGO figure's colour grids, an effect's exposed curve):
@@ -768,46 +768,9 @@ public sealed class MaterialService
             }
         }
         catch { }
-        var grey = format.IndexOf("G8", StringComparison.OrdinalIgnoreCase) >= 0;
-        var bgra = format.IndexOf("BGRA", StringComparison.OrdinalIgnoreCase) >= 0;
-        var rgba = !bgra && format.IndexOf("RGBA8", StringComparison.OrdinalIgnoreCase) >= 0;
-        if (sx <= 0 || sy <= 0)
-        {
-            if (grey && raw.Length >= 16)
-            {
-                var side = (int)Math.Sqrt(raw.Length);
-                if (side * side == raw.Length) { sx = side; sy = side; }
-            }
-            else if ((bgra || rgba || format.Length == 0) && raw.Length >= 16 && raw.Length % 4 == 0)
-            {
-                var side = (int)Math.Sqrt(raw.Length / 4);
-                if (side * side * 4 == raw.Length) { sx = side; sy = side; }
-                else
-                {
-                    // not square: the width and height that are powers of two and closest to square
-                    var texels = raw.Length / 4;
-                    for (var w = 1; w <= 16384; w *= 2)
-                        if (texels % w == 0 && texels / w is var h && (h & (h - 1)) == 0 && w >= h) { sx = w; sy = h; break; }
-                }
-            }
-        }
-        if (sx <= 0 || sy <= 0) return null;
-        if (grey && raw.Length >= sx * sy)
-        {
-            var pixels = new byte[sx * sy * 4];
-            for (var i = 0; i < sx * sy; i++)
-            {
-                var g = raw[i];
-                pixels[i * 4] = g;
-                pixels[i * 4 + 1] = g;
-                pixels[i * 4 + 2] = g;
-                pixels[i * 4 + 3] = 255;
-            }
-            return new CTexture(sx, sy, EPixelFormat.PF_R8G8B8A8, pixels);
-        }
-        if (raw.Length < sx * sy * 4) return null;
-        if (rgba) return new CTexture(sx, sy, EPixelFormat.PF_R8G8B8A8, raw);
-        if (bgra || format.Length == 0) return new CTexture(sx, sy, EPixelFormat.PF_B8G8R8A8, raw);
+        if (EditorPixels.Read(raw, format, sx, sy) is { } read)
+            return new CTexture(read.Width, read.Height, read.Bgra ? EPixelFormat.PF_B8G8R8A8 : EPixelFormat.PF_R8G8B8A8, read.Pixels);
+        LooseFolder.Out("[uefn-texture] source says size " + sx + "x" + sy + ", format '" + format + "', " + raw.Length + " bytes: not readable");
         return null;
     }
 
