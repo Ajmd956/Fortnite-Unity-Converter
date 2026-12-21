@@ -344,6 +344,43 @@ def mesh_slots(folder, mesh):
     return out
 
 
+def particle_system(loader, sysname, ref):
+    """A Blueprint's Niagara system with every emitter, scripted ones included, as the Particle Converter builds it."""
+    import ParticleConverter
+    path = (ref or {}).get("ObjectPath") if isinstance(ref, dict) else None
+    if loader.source is not None and path:
+        path = path.rpartition(".")[0] + "." + sysname
+        before = list(report)
+        try:
+            PATHS.setdefault(sysname, path)
+            emitters = ParticleConverter.play_system(loader, loader.source, path, sysname)[3]
+            return {"name": sysname, "emitters": emitters}
+        except Exception as ex:
+            report[:] = before
+            note("MISSING", sysname + ": scripted emitters could not be played (" + type(ex).__name__ + ": " + str(ex) + "), only stateless ones are built")
+    return ParticleConverter.system_spec(loader, sysname)
+
+
+SOUND_REF = re.compile(r"(?:SoundWave|SoundCue|MetaSoundSource)'([^']+)'")
+
+
+def unplayed_sounds(loader, chain, spec):
+    """Say which sounds the Blueprint or its particle systems mention that no audio component plays."""
+    names = list(chain) + [n["system"]["name"] for n in spec["nodes"] if n.get("kind") == "particles" and n.get("system")]
+    played = set()
+    for n in spec["nodes"]:
+        cue = n.get("cue") if n.get("kind") == "audio" else None
+        if cue:
+            played.add(cue.get("name"))
+            played.update(str(w.get("wave", "")).rpartition(".")[2] for w in cue.get("waves", []))
+    for name in names:
+        found = set(SOUND_REF.findall(json.dumps(load(loader, name) or [], default=str)))
+        for sound in sorted(found):
+            short_name = sound.split(":")[-1].rpartition(".")[2]
+            if short_name not in played:
+                note("MISSING", "sound " + short_name + " is referenced by " + name + " but no audio component plays it, so it is not exported")
+
+
 def build(folder, bp_name, chain):
     import ParticleConverter
     comps = merged_components(folder, bp_name, chain)
@@ -420,7 +457,7 @@ def build(folder, bp_name, chain):
                 sysname = c["Name"].replace("_GEN_VARIABLE", "")
                 inferred = True
                 note("INFERRED", name + ": Niagara asset not in export, system name taken from component name (" + sysname + ")")
-            node = dict(base, kind="particles", system=ParticleConverter.system_spec(folder, sysname), inferred=inferred, playOnAwake=bool(p.get("bAutoActivate", True)))
+            node = dict(base, kind="particles", system=particle_system(folder, sysname, p.get("Asset")), inferred=inferred, playOnAwake=bool(p.get("bAutoActivate", True)))
         elif t == "SceneComponent":
             node = dict(base, kind="empty")
         else:
@@ -529,6 +566,12 @@ def run(source, path, out, name, scripts=None):
         sys.exit("the app did not give the Blueprint (%s)" % (source.why("asset", path) or "not found in the game files"))
     bp_name = name or re.sub(r"_C$", "", chain[0][0])
     spec = build(loader, bp_name, [c[0] for c in chain])
+    before = len(report)
+    try:
+        unplayed_sounds(loader, [c[0] for c in chain], spec)
+    except Exception as ex:
+        print("DIAG sound check stopped (%s: %s)" % (type(ex).__name__, ex))
+    spec["report"] = list(spec["report"]) + [r for r in report[before:] if r not in spec["report"]]
     finish(spec, out, bp_name, scripts)
 
 

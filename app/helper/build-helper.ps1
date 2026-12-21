@@ -125,6 +125,26 @@ if (Test-Path -LiteralPath $lodSource) {
     }
 }
 
+# GPU Niagara emitters: keep their cooked shaders and read where each data interface's parameters sit (from Material Porter)
+$niagaraDir = Join-Path $source 'CUE4Parse\UE4\Assets\Exports\Niagara'
+Copy-Item -LiteralPath (Join-Path $here 'cue4parse-patches\UNiagaraScript.cs') -Destination (Join-Path $niagaraDir 'UNiagaraScript.cs') -Force
+Copy-Item -LiteralPath (Join-Path $here 'cue4parse-patches\FNiagaraShaderMapContent.cs') -Destination (Join-Path $niagaraDir 'NiagaraShader\FNiagaraShaderMapContent.cs') -Force
+$mapSource = Join-Path $source 'CUE4Parse\UE4\Assets\Exports\Material\MaterialResourceTypes.cs'
+$mapText = [System.IO.File]::ReadAllText($mapSource)
+if (-not $mapText.Contains('NiagaraDataInterfaceOffsets')) {
+    $edits = @(
+        @('Shaders = Ar.ReadArrayOfPtrs(() => new FShader(Ar));', 'Shaders = Ar.ReadArrayOfPtrs(() => ReadShader(Ar));'),
+        @('public FShaderParameterMapInfo ParameterMapInfo;', ('public FShaderParameterMapInfo ParameterMapInfo;' + "`n" + '    public uint[]? NiagaraDataInterfaceOffsets;'))
+    )
+    foreach ($edit in $edits) {
+        if (-not $mapText.Contains($edit[0])) { Write-Output ('CUE4Parse changed, cannot patch: ' + $edit[0]); exit 1 }
+    }
+    $mapText = $mapText.Replace($edits[0][0], $edits[0][1]).Replace($edits[1][0], $edits[1][1])
+    $virtual = '$1' + "`n" + '    protected virtual FShader ReadShader(FMemoryImageArchive Ar) => new FShader(Ar);'
+    $mapText = ([regex]'(public class FShaderMapContent\b[^{]*\{)').Replace($mapText, $virtual, 1)
+    [System.IO.File]::WriteAllText($mapSource, $mapText, $utf8)
+}
+
 $out = Join-Path $app 'engine\bin'
 & $dotnetExe publish (Join-Path $here 'FileLister\FileLister.csproj') -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=false -p:GenerateDocumentationFile=false -p:SatelliteResourceLanguages=en --nologo -v:q -maxcpucount -p:DebugType=embedded -o $out
 if ($LASTEXITCODE -ne 0) { exit 1 }

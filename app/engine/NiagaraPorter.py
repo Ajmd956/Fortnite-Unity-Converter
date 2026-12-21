@@ -954,6 +954,22 @@ def summarize(system, e, r, required, approximate):
 # ---------------------------------------------------------------- the run
 
 def replay(exports, name, source, seconds):
+    """A GPU shader that fails part way must not lose the whole system: play it again without GPU shaders."""
+    from niagara_core import niagara
+    try:
+        return _replay(exports, name, source, seconds)
+    except Exception as ex:
+        if not niagara.USE_GPU:
+            raise
+        print("DIAG GPU shader replay failed (%s: %s); playing again without it" % (type(ex).__name__, ex))
+        niagara.USE_GPU = False
+        try:
+            return _replay(exports, name, source, seconds)
+        finally:
+            niagara.USE_GPU = True
+
+
+def _replay(exports, name, source, seconds):
     asset = next((e for e in exports if e["type"] == "NiagaraSystem"), None)
     if asset is None:
         kinds = sorted({e["type"] for e in exports})

@@ -1097,6 +1097,16 @@ def run_system(source, path, out, name, scripts=None, seconds=6.0):
     sysname = pkg.rpartition("/")[2]
     PATHS.setdefault(sysname, path if "." in path.rpartition("/")[2] else path + "." + sysname)
     loader = Loader(source=source, home=pkg.rpartition("/")[0])
+    try:
+        system, summaries, skipped, emitters = play_system(loader, source, path, sysname, seconds)
+    except RuntimeError as ex:
+        sys.exit(str(ex))
+    finish_system(source, path, out, name, scripts, seconds, loader, sysname, system, summaries, skipped, emitters)
+
+
+def play_system(loader, source, path, sysname, seconds=6.0):
+    """Every emitter of a system as an emitter spec. Raises RuntimeError when the app cannot give the system."""
+    import NiagaraPorter
     stateless = {}
     try:
         sysspec = system_spec(loader, sysname)
@@ -1104,10 +1114,7 @@ def run_system(source, path, out, name, scripts=None, seconds=6.0):
             stateless[e["name"]] = e
     except Exception as ex:
         note("MISSING", "stateless emitter settings could not be read (" + type(ex).__name__ + ": " + str(ex) + "), every emitter is built from the replay")
-    try:
-        dump = NiagaraPorter.fetch_dump(source.bridge, path)
-    except RuntimeError as ex:
-        sys.exit(str(ex))
+    dump = NiagaraPorter.fetch_dump(source.bridge, path)
     system, summaries, skipped = NiagaraPorter.replay(NiagaraPorter.to_exports(dump), sysname, path, seconds)
     for field in sorted(getattr(system, "stand_in_fields", set())):
         note("APPROX", field + ": this curl noise field is not in the export, so a generated curl noise stands in for it; the motion is similar in kind, not the same")
@@ -1157,6 +1164,10 @@ def run_system(source, path, out, name, scripts=None, seconds=6.0):
         note("INFERRED", gname + ": a GPU emitter, built from its CPU scripts (Unreal runs it on the GPU)" +
              ((", these GPU-only calls answered zero: " + ", ".join(zeros[:6])) if zeros else ""))
     report[:] = [r for r in report if "enabled non-stateless emitter" not in r]
+    return system, summaries, skipped, emitters
+
+
+def finish_system(source, path, out, name, scripts, seconds, loader, sysname, system, summaries, skipped, emitters):
     bp_name = name or sysname
     node = {"name": "Particles", "parent": 0, "kind": "particles", "loc": [0, 0, 0], "rot": [0, 0, 0], "scale": [1, 1, 1],
             "system": {"name": sysname, "emitters": emitters}, "inferred": False, "playOnAwake": True}

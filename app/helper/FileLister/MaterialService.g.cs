@@ -206,9 +206,9 @@ public sealed class MaterialService
     {
         var key = ResolveKey(path, ".uasset") ?? throw new FileNotFoundException("No package for " + path);
         var file = System.IO.Path.Combine(Dir("assets"), Safe(key) + ".json");
-        if (File.Exists(file)) return file;
+        if (File.Exists(file) && !NiagaraDump.Stale(file)) return file;
         var pkg = await game.Provider.LoadPackageAsync(key);
-        await File.WriteAllTextAsync(file, JsonConvert.SerializeObject(pkg.GetExports().ToArray(), Formatting.None, Ser));
+        await File.WriteAllTextAsync(file, NiagaraDump.Json(pkg.GetExports().ToArray(), Ser));
         return file;
     });
 

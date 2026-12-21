@@ -3566,6 +3566,11 @@ def build(src, entry, name, graph_path, blend=None, two_sided=None):
         for l in vs_body:
             if sun_cap:
                 l = l.replace("float3(unity_ObjectToWorld._m03, unity_ObjectToWorld._m23, unity_ObjectToWorld._m13) * 100.0", "float3(0.0, 0.0, 0.0)")
+            if wpo_particle:
+                # Unity hands particle vertices over in world space, so the object matrix holds no particle position:
+                # anything that spins or pushes around the object pivot has to use the particle centre stream
+                pivot = "float3(unity_ObjectToWorld._m03, unity_ObjectToWorld._m23, unity_ObjectToWorld._m13) * 100.0"
+                l = l.replace(pivot, "lerp(%s, v.texcoord3.yzw.xzy * 100.0, _PorterParticleStreams)" % pivot)
             o.append("            " + l.replace("(float3x3)unity_ObjectToWorld", "wpoMat"))
         if wpo_particle:
             o.append("            float porterSize = lerp(1.0, PorterParticleSize(v), _PorterWpoScale);")

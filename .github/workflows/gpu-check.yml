@@ -1,0 +1,22 @@
+name: GPU branch build check
+
+on:
+  push:
+    branches:
+      - gpu-stage2
+
+permissions:
+  contents: read
+
+jobs:
+  helper:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build the file helper
+        working-directory: app
+        shell: pwsh
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File helper\build-helper.ps1
