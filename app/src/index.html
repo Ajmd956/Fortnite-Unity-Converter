@@ -1232,7 +1232,7 @@ body:not([data-tab="files"]) #uefnBrowseBar{display:none;}
             <div class="pc-list" id="pcEmitters" style="max-height:none"></div>
           </div>
           <div class="row-card col pc-fold" id="pcAskCard">
-            <button id="pcAskFold"><div class="rc-text"><div class="rc-title" style="font-weight:600">Ask a question</div><div class="rc-desc">Optional. Short questions like &ldquo;why is Sparks static&rdquo;. Answers come from the saved report, not an AI.</div></div><svg viewBox="0 0 24 24"><path d="M7.41,8.58L12,13.17L16.59,8.58L18,10L12,16L6,10L7.41,8.58Z"/></svg></button>
+            <button id="pcAskFold"><div class="rc-text"><div class="rc-title" style="font-weight:600">Ask a question</div><div class="rc-desc">Optional. Talk it through: &ldquo;why is Sparks static&rdquo;, then &ldquo;how do I fix it&rdquo;. Answers come from the saved report, not an AI.</div></div><svg viewBox="0 0 24 24"><path d="M7.41,8.58L12,13.17L16.59,8.58L18,10L12,16L6,10L7.41,8.58Z"/></svg></button>
             <div class="fold-body">
               <div class="pc-chips" id="pcChips"></div>
               <div class="pc-ask"><input type="text" id="pcAsk" spellcheck="false" placeholder="Ask, for example: why is CenterMesh static?"><button class="btn primary" id="pcAskBtn">Ask</button></div>
@@ -2584,16 +2584,22 @@ async function openParticle(dir) {
     return card
   })
   $('pcChat').textContent = ''
+  pcMemory = null
   $('pcAskCard').classList.remove('open')
   $('pcListView').classList.remove('active')
   $('pcDetail').classList.add('active')
   $('page-check').scrollTop = 0
 }
+// What the conversation is about, so "why is that" and "how do I fix it" work
+let pcMemory = null
 function pcAskNow(q) {
   q = String(q || '').trim()
   if (!q || !pcDir) return
   $('pcAsk').value = ''
-  window.api.particleDiagnose(pcDir, q).then(res => {
+  const dir = pcDir
+  window.api.particleDiagnose(dir, q, 0, pcMemory).then(res => {
+    if (dir !== pcDir) return
+    if (res && res.memory) pcMemory = res.memory
     const a = document.createElement('div'); a.className = 'pc-q'; a.textContent = q
     const b = document.createElement('div'); b.className = 'pc-a'
     b.textContent = res && res.ok ? res.answer : ((res && res.error) || 'No answer.')
@@ -2601,7 +2607,7 @@ function pcAskNow(q) {
     b.scrollIntoView({ block: 'nearest' })
   })
 }
-;[['What is wrong?', 'what is wrong'], ['Why is it static?', 'why is it static'], ['Colour', 'colour'], ['Lifetime', 'lifetime'], ['Count', 'count'], ['Size', 'size'], ['Rotation', 'rotation'], ['Simulation space', 'simulation space']].forEach(c => {
+;[['What is wrong?', 'what is wrong'], ['What do I fix first?', 'what do I fix first'], ['How do I fix it?', 'how do I fix it'], ['What did the fix change?', 'what did the fix change'], ['Why is it static?', 'why is it static'], ['Colour', 'colour'], ['Lifetime', 'lifetime'], ['Count', 'count'], ['Size', 'size'], ['Rotation', 'rotation'], ['Simulation space', 'simulation space']].forEach(c => {
   const b = document.createElement('button'); b.className = 'chipq'; b.textContent = c[0]; b.onclick = () => pcAskNow(c[1]); $('pcChips').appendChild(b)
 })
 $('pcAskFold').onclick = () => $('pcAskCard').classList.toggle('open')
@@ -2618,7 +2624,7 @@ $('pcBrowse').onclick = async () => {
 $('pcFix').onclick = async () => {
   if (!pcDir) return
   $('pcFix').disabled = true
-  $('pcLead').textContent = 'Testing changes in Unity, this takes a minute or two...'
+  $('pcLead').textContent = 'Testing changes in Unity, this takes a few minutes...'
   const r = await window.api.particleFix(pcDir)
   $('pcFix').disabled = false
   $('pcLead').textContent = r.ok ? 'Done. The fix log is open; the result is the _Fixed prefab.' : r.error
@@ -2896,7 +2902,7 @@ async function init() {
   fillSettings()
   if (!settings.welcomed) suOpen()
   window.api.onLog(onLog)
-  window.api.onGoto(p => { showTab('files'); jumpTo(p) })
+  window.api.onGoto(goToAsset)
   logReadyRes()
   window.api.onState(setRunning)
   window.api.onDone(showDone)
@@ -4624,7 +4630,8 @@ async function runFileSearch() {
     const data = query || fileVfsSel.size ? await window.api.filesSearch({ query, regex: fileRegex, limit: FLAT_PAGE, offset: 0, containers: Array.from(fileVfsSel) }) : { results: [], total: 0 }
     if (seq === fileSeq) drawFlatView(data)
   } else {
-    const data = await window.api.filesList({ dir: fileDir, search: fileApplied.folder, regex: fileRegex, type: fileType, containers: Array.from(fileVfsSel) })
+    const focus = filePending.startsWith('f|' + fileDir + '/') ? filePending.slice(fileDir.length + 3) : ''
+    const data = await window.api.filesList({ dir: fileDir, focus, search: fileApplied.folder, regex: fileRegex, type: fileType, containers: Array.from(fileVfsSel) })
     if (seq === fileSeq) drawFolderView(data)
   }
 }
@@ -4708,6 +4715,13 @@ async function goDir(dir, opts) {
   runFileSearch()
 }
 
+// A viewer's folder button. The Files page finishes loading (and switching source) first, then jumps
+let fileJump = ''
+function goToAsset(hit) {
+  fileJump = hit.path
+  showTab(hit.source === 'uefn' ? 'uefn' : 'files')
+}
+
 function jumpTo(path) {
   filePending = 'f|' + path
   goDir(path.slice(0, path.lastIndexOf('/')), { push: true, expandSelf: true })
@@ -4727,7 +4741,13 @@ async function openFiles() {
   buildVfsMenu()
   fileReading = false
   paintFileLoad()
-  goDir(fileDir, { keep: true })
+  if (fileJump) {
+    const to = fileJump
+    fileJump = ''
+    fileVfsSel.clear()
+    buildVfsMenu()
+    jumpTo(to)
+  } else goDir(fileDir, { keep: true })
   if (fileSourceNow === 'uefn') {
     paintUefnEmpty()
     const saved = $('uefnPath').value.trim()

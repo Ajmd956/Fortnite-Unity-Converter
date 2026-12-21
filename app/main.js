@@ -1411,7 +1411,10 @@ ipcMain.handle('files:list', async (_e, q) => {
       node.sorted = node.files.slice().sort(collator.compare)
       node.sortedFor = node.files.length
     }
-    const quick = node.sorted.slice(0, 2000).map(n => {
+    const shown = node.sorted.slice(0, 2000)
+    // A file being jumped to is listed even when it sorts past the limit
+    if (q.focus && !shown.includes(q.focus) && node.sorted.includes(q.focus)) shown.unshift(q.focus)
+    const quick = shown.map(n => {
       const p = dir + '/' + n
       return { n, t: kindOf(p), c: typeCache.get(p) || '' }
     })
@@ -3422,29 +3425,74 @@ ipcMain.handle('pv:save', async (e, file) => {
   try { fs.copyFileSync(abs, r.filePath); return { ok: true, file: r.filePath } } catch (err) { return { ok: false } }
 })
 
+// The file list entry an asset reference points to. References come with or without the leading slash, with an
+// object number or name on the end, and in any letter case
+const lowerDirs = new WeakMap()
+function findAsset(ref, dirs) {
+  let t = String(ref || '').trim().replace(/\\/g, '/')
+  const quoted = /'([^']+)'$/.exec(t)
+  if (quoted) t = quoted[1]
+  const dot = t.indexOf('.', t.lastIndexOf('/') + 1)
+  if (dot >= 0) t = t.slice(0, dot)
+  if (!t || !dirs) return ''
+  if (!t.startsWith('/')) t = '/' + t
+  let low = lowerDirs.get(dirs)
+  if (!low) {
+    low = new Map()
+    for (const d of dirs.keys()) low.set(d.toLowerCase(), d)
+    lowerDirs.set(dirs, low)
+  }
+  const stem = packagePath(t)
+  const name = stem.slice(stem.lastIndexOf('/') + 1).toLowerCase()
+  const fileIn = dir => dirs.get(dir).files.find(n => n.split('.')[0].toLowerCase() === name)
+  for (const c of linkCandidates(stem)) {
+    const dir = low.get(c.slice(0, c.lastIndexOf('/')).toLowerCase())
+    if (dir === undefined) continue
+    const hit = fileIn(dir)
+    if (hit) return dir + '/' + hit
+  }
+  // The folder is mounted under another name (plugins, the UEFN folder): take the file of that name whose
+  // folders end the same way, and only when one is clearly the closest
+  const want = stem.toLowerCase().split('/').slice(1, -1).filter(p => p !== 'content')
+  let best = '', score = 0, tied = false
+  for (const dir of dirs.keys()) {
+    const hit = fileIn(dir)
+    if (!hit) continue
+    const have = dir.toLowerCase().split('/').slice(1).filter(p => p !== 'content')
+    let n = 0
+    while (n < want.length && n < have.length && want[want.length - 1 - n] === have[have.length - 1 - n]) n++
+    if (n > score) { best = dir + '/' + hit; score = n; tied = false }
+    else if (n === score && n) tied = true
+  }
+  return tied ? '' : best
+}
+
 ipcMain.handle('pv:goto', async (_e, ref) => {
   if (!fileDirs) await ensureIndex()
-  const t = String(ref || '').trim().replace(/\.\d+$/, '')
-  if (!t || !fileDirs) return false
-  const cut = t.lastIndexOf('.')
-  const stem = cut > t.lastIndexOf('/') ? t.slice(0, cut) : t
-  const name = stem.slice(stem.lastIndexOf('/') + 1).toLowerCase()
-  for (const c of linkCandidates(stem)) {
-    const dir = c.slice(0, c.lastIndexOf('/'))
-    const node = fileDirs.get(dir)
-    if (!node) continue
-    const hit = node.files.find(n => n.split('.')[0].toLowerCase() === name)
-    if (hit) {
-      send('files:goto', dir + '/' + hit)
-      if (win && !win.isDestroyed()) {
-        if (win.isMinimized()) win.restore()
-        win.show()
-        win.focus()
-      }
-      return true
+  let source = fileSource
+  let hit = findAsset(ref, fileDirs)
+  if (!hit) {
+    // The viewer may have been opened from the other Files tab
+    if (fileSource === 'uefn') {
+      if (gameHold) hit = findAsset(ref, gameHold.fileDirs)
+      source = 'game'
+    } else if (uefnScan) {
+      const lines = uefnScan.items.map(it => '/' + uefnScan.folderName + '/' + it.rel.replace(/\\/g, '/'))
+      hit = findAsset(ref, await buildDirs(lines, null))
+      source = 'uefn'
     }
   }
-  return false
+  if (!hit) {
+    send('engine:log', '[files] could not find this asset in the file list: ' + String(ref || '') + '\n')
+    return false
+  }
+  send('files:goto', { path: hit, source })
+  if (win && !win.isDestroyed()) {
+    if (win.isMinimized()) win.restore()
+    win.show()
+    win.focus()
+  }
+  return true
 })
 
 ipcMain.handle('pvm:open-json', (_e, name, json) => {
@@ -3735,9 +3783,9 @@ ipcMain.handle('uefn:scan', async (_e, folder, fresh) => {
 })
 
 // Rule-based diagnosis of a converted particle's report (no AI model): the findings are saved beside the report
-ipcMain.handle('particle:diagnose', (_e, dir, question, notBefore) => {
+ipcMain.handle('particle:diagnose', (_e, dir, question, notBefore, memory) => {
   if (typeof dir !== 'string' || !path.isAbsolute(dir) || !fs.existsSync(dir)) return { ok: false, error: 'The converted folder was not found.' }
-  try { return diagnose.run(dir, typeof question === 'string' ? question.slice(0, 200) : '', Number.isFinite(notBefore) ? notBefore : 0) } catch (e) { return { ok: false, error: 'The diagnosis stopped: ' + e.message } }
+  try { return diagnose.run(dir, typeof question === 'string' ? question.slice(0, 200) : '', Number.isFinite(notBefore) ? notBefore : 0, memory && typeof memory === 'object' ? memory : null) } catch (e) { return { ok: false, error: 'The diagnosis stopped: ' + e.message } }
 })
 
 // Fix Assets, Particles tab: the converted particles that hold a report, and a folder picker for one stored elsewhere
@@ -3761,7 +3809,7 @@ ipcMain.handle('particle:fix', async (_e, dir) => {
     fs.mkdirSync(path.join(proj, 'Assets', 'Editor'), { recursive: true })
     fs.copyFileSync(path.join(unityScriptsDir(), 'PorterParticleFix.cs'), path.join(proj, 'Assets', 'Editor', 'PorterParticleFix.cs'))
     const rows = Array.from(un.values()).map(r => [r.name, r.t, r.alive, r.spread || '', r.size || ''].join('|'))
-    fs.writeFileSync(path.join(proj, 'PorterFixTargets.txt'), ['Assets/' + rootName + '/' + rel + '/' + base + '.prefab'].concat(rows).join('\n'))
+    fs.writeFileSync(path.join(proj, 'PorterFixTargets.txt'), ['Assets/' + rootName + '/' + rel + '/' + base + '.prefab'].concat(rows, diagnose.fixSettings(found.report)).join('\n'))
     const out = path.join(proj, 'PorterParticleFix.txt')
     fs.rmSync(out, { force: true })
     for (const ext of ['.prefab', '.prefab.meta']) fs.rmSync(path.join(folder, base + '_Fixed' + ext), { force: true })

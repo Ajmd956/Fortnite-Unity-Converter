@@ -6841,6 +6841,116 @@ def write_fix_log(paths, originals, summary, unity_msgs, unity_applied, fixed_di
     return path
 
 
+# ---- The solver: for errors no rule covers. It writes several possible edits of the failing line, has Unity compile each
+# one and keeps one only when the error is really gone. Nothing is ever commented out, emptied or replaced by a constant
+SOLVE_ROUNDS = 6        # errors worked on per shader, one after another
+SOLVE_TRIES = 24        # edits compiled for one error
+SOLVE_DECL = re.compile(r"^\s*(?:(?:uniform|static|const)\s+)*(?:float|half|fixed|int|sampler)[1-4]?(?:D|CUBE|x[1-4])?\s+(\w+)", re.M)
+
+
+def chk_distance(a, b):
+    """Letters changed, added or dropped to turn one name into the other."""
+    row = list(range(len(b) + 1))
+    for i, x in enumerate(a, 1):
+        last, row[0] = row[0], i
+        for j, y in enumerate(b, 1):
+            last, row[j] = row[j], min(row[j] + 1, row[j - 1] + 1, last + (x != y))
+    return row[-1]
+
+
+def solve_line_edits(line, msg, declared):
+    """Other ways to write one failing line, smallest change first. Returns [(new_line, what changed)]."""
+    out, seen = [], {line}
+
+    def add(new, what):
+        if new not in seen:
+            seen.add(new)
+            out.append((new, what))
+
+    m = re.search(r"undeclared identifier '(\w+)'", msg)
+    if m:
+        name = m.group(1)
+        near = sorted((chk_distance(name.lower(), d.lower()), d) for d in declared if d != name)
+        for dist, other in near:
+            if dist <= (2 if len(name) > 5 else 0):
+                add(re.sub(r"\b%s\b" % re.escape(name), other, line), "%s spelled as the declared %s" % (name, other))
+        return out[:SOLVE_TRIES]
+    if not re.search(r"cannot (?:implicitly )?convert|truncation|invalid subscript|no matching|type mismatch|dimension", msg, re.I):
+        return out
+    parts = re.match(r"^(\s*(?:(?:const\s+)?(?:float|half|fixed|int)[1-4]?\s+)?[\w.]+\s*[-+*/]?=\s*|\s*return\s+)(.+?)(;.*)$", line)
+    if not parts:
+        return out
+    head, rhs, tail = parts.groups()
+    # the whole right side first, then one name or call at a time
+    for sw in ("x", "xy", "xyz", "xxx", "xxxx", "xx"):
+        add("%s(%s).%s%s" % (head, rhs, sw, tail), "right side of the line read as .%s" % sw)
+    for n in (2, 3, 4):
+        add("%sfloat%d(%s, %s)%s" % (head, n, rhs, ", ".join(["0.0"] * (n - 1)), tail), "right side widened to float%d" % n)
+    for t in re.finditer(r"(?<![\w.])([A-Za-z_]\w*)(\.[xyzwrgba]{1,4})?(?![\w(.])", rhs):
+        for sw in ("x", "xy", "xyz", "xxx"):
+            add(head + rhs[:t.start()] + t.group(1) + "." + sw + rhs[t.end():] + tail, "%s read as %s.%s" % (t.group(0), t.group(1), sw))
+    return out[:SOLVE_TRIES]
+
+
+def solve_passes(target, shift, before, after):
+    """True when the edit removed the targeted error without bringing in an earlier one or more of them."""
+    errs = [(m, ln) for lv, m, ln in after if lv == "error"]
+    old = [(m, ln) for lv, m, ln in before if lv == "error"]
+    msg, line = target
+    if any(ln == 0 for _, ln in errs) or len(errs) > len(old):
+        return False
+    if any(ln == line + shift for _, ln in errs):
+        return False
+    return all(ln > line + shift or (m, ln - shift) in old for m, ln in errs)
+
+
+def solve_shader(path, msgs, compile_fn, say=print):
+    """Works through the remaining errors of one shader. Returns (messages now, [what was done])."""
+    import tempfile
+    done = []
+    for _ in range(SOLVE_ROUNDS):
+        errors = sorted((ln, m) for lv, m, ln in msgs if lv == "error" and ln > 0)
+        if not errors:
+            break
+        raw, crlf, text = read_shader(path)
+        lines = text.split("\n")
+        declared = set(SOLVE_DECL.findall(text))
+        tries = []
+        for ln, msg in errors:
+            if ln <= len(lines):
+                tries = [(ln, msg, new, what) for new, what in solve_line_edits(lines[ln - 1], msg, declared)]
+            if tries:
+                break
+        if not tries:
+            break
+        ln, msg = tries[0][0], tries[0][1]
+        say("  trying %d edits of line %d (%s)..." % (len(tries), ln, msg[:70]))
+        with tempfile.TemporaryDirectory() as tmp:
+            files = []
+            for n, t in enumerate(tries):
+                body = lines[:ln - 1] + [t[2]] + lines[ln:]
+                cand = re.sub(r'(Shader\s+"[^"]+)"', r'\1 try%d"' % n, "\n".join(body), count=1)
+                f = os.path.join(tmp, "porter_try_%d.shader" % n)
+                write_shader(f, cand, crlf)
+                files.append(f)
+            res = compile_fn(files)
+        if res is None:
+            break
+        good = [n for n, f in enumerate(files) if f in res and solve_passes((msg, ln), 0, msgs, res[f])]
+        if not good:
+            say("  none of them removed the error")
+            break
+        pick = min(good, key=lambda n: (len([1 for lv, _, _ in res[files[n]] if lv == "error"]), n))
+        new, what = tries[pick][2], tries[pick][3]
+        write_shader(path, "\n".join(lines[:ln - 1] + [new] + lines[ln:]), crlf)
+        msgs = res[files[pick]]
+        note = "GUESSED, check the look: line %d, %s%s\n        before: %s\n        after:  %s" % (
+            ln, what, " (%d different edits compiled)" % len(good) if len(good) > 1 else "", lines[ln - 1].strip()[:160], new.strip()[:160])
+        done.append(note)
+        say("   fixed: " + note)
+    return msgs, done
+
+
 def run_shader_check(paths, fix=True, unity=None, fixed_out=None):
     if fix and paths:
         target = fixed_out or default_fixed_dir()
@@ -6898,6 +7008,15 @@ def run_shader_check(paths, fix=True, unity=None, fixed_out=None):
             if not changed:
                 break
             pending = changed
+        if fix and ran_unity:
+            compile_fn = lambda files: unity_compile(files, unity if isinstance(unity, str) else None)
+            for p in paths:
+                if not any(lv == "error" for lv, _, _ in last.get(p, [])):
+                    continue
+                print("")
+                print("Solving what is left in %s..." % os.path.basename(p), flush=True)
+                last[p], guessed = solve_shader(p, last[p], compile_fn)
+                applied[p] += guessed
     if ran_unity:
         for p in paths:
             msgs = last.get(p, [])

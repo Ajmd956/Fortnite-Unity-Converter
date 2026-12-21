@@ -236,47 +236,160 @@ const TOPIC_ROWS = {
 const TOPIC_NAMES = { motion: 'movement', hidden: 'what is drawn', colour: 'colour', life: 'lifetime', count: 'particle count', size: 'size', spin: 'rotation', space: 'simulation space' }
 const HELP = 'I can answer about what is wrong, movement (static), what is drawn, colour, lifetime, count, size, rotation and simulation space. Add an emitter name to ask about just that one.'
 
-function emittersNamed(rep, q) {
-  // "wing" finds the emitter "Wings"; names shorter than 4 letters must match whole
-  return (rep.emitters || []).filter(e => {
-    const n = String(e.name).toLowerCase()
-    return q.includes(n) || (n.length > 4 && n.endsWith('s') && q.includes(n.slice(0, -1)))
+// ---- Ask: a small conversation about one report. It remembers what was being talked about, forgives typos and answers
+// in sentences. Still fixed rules over the saved numbers, not an AI model
+
+// Letters changed, added, dropped or swapped to turn one word into the other
+function distance(a, b) {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i].concat(Array(b.length).fill(0)))
+  for (let j = 0; j <= b.length; j++) d[0][j] = j
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) {
+    d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1))
+    if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1)
+  }
+  return d[a.length][b.length]
+}
+
+const TYPO_WORDS = ['static', 'moving', 'movement', 'speed', 'invisible', 'missing', 'colour', 'color', 'bright', 'lifetime', 'looping', 'count', 'spawn', 'burst', 'size', 'bigger', 'smaller', 'rotation', 'spinning', 'simulation', 'wrong', 'first', 'emitters']
+function mend(q) {
+  return q.replace(/[a-z]{6,}/g, w => {
+    if (TYPO_WORDS.includes(w)) return w
+    const near = TYPO_WORDS.find(t => t.length > 5 && distance(w, t) <= 1)
+    return near || w
   })
 }
 
-function findingLines(list, max) {
-  const lines = list.slice(0, max).map((f, i) => (i + 1) + '. [' + f.emitter + '] ' + f.title + (f.where ? ' (look at: ' + f.where + ')' : ''))
-  if (list.length > max) lines.push('+ ' + (list.length - max) + ' more in the full diagnosis')
-  return lines
+function emittersNamed(rep, q) {
+  const list = rep.emitters || []
+  const plain = ' ' + q.replace(/[^a-z0-9]+/g, ' ').trim() + ' '
+  const exact = list.filter(e => {
+    const n = String(e.name).toLowerCase()
+    // "wing" finds the emitter "Wings"; names shorter than 4 letters must match whole
+    return n.length < 4 ? plain.includes(' ' + n + ' ') : q.includes(n) || (n.length > 4 && n.endsWith('s') && q.includes(n.slice(0, -1)))
+  })
+  if (exact.length) return exact
+  const words = q.split(/[^a-z0-9_]+/).filter(w => w.length > 4 && !TYPO_WORDS.includes(w))
+  return list.filter(e => words.some(w => distance(w, String(e.name).toLowerCase()) <= (w.length > 7 ? 2 : 1)))
 }
 
-function ask(rep, question) {
-  const q = String(question || '').toLowerCase()
-  const named = emittersNamed(rep, q)
-  const scope = named.length ? named : rep.emitters || []
-  const topics = Object.keys(TOPIC_ROWS).filter(k => WORDS[k].test(q))
-  if (!topics.length) {
-    if (!named.length && !WORDS.all.test(q)) return HELP
-    const list = findings(rep).filter(f => !named.length || named.some(e => e.name === f.emitter))
-    if (!list.length) return named.length ? named.map(e => e.name + ': nothing found that differs from Unreal (' + e.verdict + ')').join('\n') : 'Nothing found that differs from the plan measured in Unreal.'
-    return findingLines(list, 6).join('\n')
-  }
+const INTENT = {
+  hello: /^(hi|hey|hello|yo|sup)\b[\s!.?]*$/,
+  thanks: /^(thanks|thank you|thx|ty|cool|ok|okay|nice|great)\b[\s!.?]*$/,
+  did: /what (did|has).*(fix|chang)|fix ?log|(did|has) (the )?fix|what changed|did it work/,
+  how: /how (do|can|would|should) (i|you|we)|how to|fix (it|that|this|them)\b|can (you|it|this) (be )?fix|make it (match|right)/,
+  why: /^(but |and |so )?why\b[^a-z]*(is (that|it|this))?[\s?.!]*$/,
+  first: /\b(first|worst|biggest|most important|priority|start with)\b/,
+  list: /\b(list|which|what|how many) (are )?(the )?(emitters|parts)\b|\bwhich (one|part|emitter)s? (is|are) (wrong|bad|off|broken)/,
+  good: /\b(is (it|this) (good|ok|okay|right|accurate|fine)|does (it|this) match|how (good|close|accurate))\b/,
+  more: /^(more|and|what else|anything else|keep going|go on|next)\b[\s?.!]*$/
+}
+const names = list => list.length < 2 ? list.join('') : list.slice(0, -1).join(', ') + ' and ' + list[list.length - 1]
+const sentence = t => { const x = String(t || '').trim(); return x && !/[.!?]$/.test(x) ? x + '.' : x }
+
+function one(f, n) {
+  return (n ? n + '. ' : '') + f.emitter + ': ' + sentence(f.title) + (f.why ? ' ' + sentence(f.why) : '')
+}
+
+function howTo(f) {
+  if (/^Not fixable/.test(f.where)) return f.emitter + ': this one cannot be fixed in the prefab. The converter needs to support it.'
+  const place = String(f.where).replace(/^Unity Particle System > /, 'the ')
+  const button = f.readback || /particle lifetime|spawn|burst|alive|start size|speed|travelled|loop length|simulation space/i.test(f.title)
+  return f.emitter + ': ' + sentence(f.title) + ' Look at ' + (/^the /.test(place) ? place + ' settings on that system' : place.charAt(0).toLowerCase() + place.slice(1)) + '.' + (button ? ' The Fix button can try this one for you.' : ' The Fix button does not change this.')
+}
+
+function topicAnswer(rep, scope, topics) {
   const keys = []
   topics.forEach(t => TOPIC_ROWS[t].forEach(k => { if (!keys.includes(k)) keys.push(k) }))
-  const lines = ['About ' + topics.map(t => TOPIC_NAMES[t]).join(' and ') + ':']
-  const fine = [], none = []
+  const lines = [], fine = [], none = []
   for (const e of scope) {
-    if (e.verdict === 'NOT CONVERTED') { lines.push('  ' + e.name + ': not in the Unity prefab'); continue }
+    if (e.verdict === 'NOT CONVERTED') { lines.push(e.name + ' is not in the Unity prefab at all.'); continue }
     const rows = (e.compare || []).filter(r => keys.some(k => String(r.what).toLowerCase().startsWith(k)))
     const bad = rows.filter(r => r.status === 'differs' || r.status === 'approx')
     if (!rows.length) { none.push(e.name); continue }
-    if (!bad.length) { fine.push(e.name + ' (' + rows.map(r => r.what + ' ' + r.unity).join('; ') + ')'); continue }
-    for (const r of bad) lines.push('  ' + e.name + ': ' + r.what + ': Unreal ' + r.unreal + ', Unity ' + r.unity + '. ' + (r.why || ''))
+    if (!bad.length) { fine.push(e.name); continue }
+    for (const r of bad) lines.push(e.name + ': ' + r.what + ' is ' + (r.unity === '-' ? 'nothing' : r.unity) + ' in Unity and ' + r.unreal + ' in Unreal. ' + sentence(r.why))
   }
-  // Emitters that agree are listed once instead of one line each
-  if (fine.length) lines.push('  Plan matches Unreal: ' + fine.join(', '))
-  if (none.length) lines.push('  The report has no measurement for this on: ' + none.join(', '))
+  const about = names(topics.map(t => TOPIC_NAMES[t]))
+  if (!lines.length && fine.length) lines.push('I see no difference in ' + about + ' for ' + names(fine) + '. That compares numbers only, so trust your eyes if it still looks off.')
+  else if (fine.length) lines.push('The plan matches Unreal for ' + names(fine) + '.')
+  if (none.length) lines.push('The report has no measurement of ' + about + ' for ' + names(none) + '.')
   return lines.join('\n')
+}
+
+// Returns the answer and what to remember for the next question
+function converse(rep, question, memory, fixLog) {
+  const q = mend(String(question || '').toLowerCase().trim())
+  const past = memory || {}
+  const named = emittersNamed(rep, q)
+  let topics = Object.keys(TOPIC_ROWS).filter(k => WORDS[k].test(q))
+  const keep = { emitters: past.emitters || [], topics: past.topics || [], shown: past.shown || 0 }
+  const say = (text, change) => ({ text, memory: Object.assign(keep, change) })
+  if (INTENT.hello.test(q)) return say('Hey. Ask me what is wrong with this effect, why a part looks a certain way, or how to fix it.')
+  if (INTENT.thanks.test(q)) return say('No problem.')
+
+  // A question naming no part is still about the one just discussed: "why is it static", "how do I fix that"
+  const followsUp = /\b(it|its|that|this one|them|they)\b/.test(q) || INTENT.why.test(q) || INTENT.how.test(q) || /^(and|what about|how about)\b/.test(q)
+  const scopeNames = named.length ? named.map(e => e.name) : followsUp ? keep.emitters : []
+  if (!topics.length && (INTENT.why.test(q) || (named.length && /^(and|what about|how about)\b/.test(q)))) topics = keep.topics
+  const all = findings(rep)
+  const mine = all.filter(f => !scopeNames.length || scopeNames.includes(f.emitter))
+  const scope = (rep.emitters || []).filter(e => !scopeNames.length || scopeNames.includes(e.name))
+  const about = { emitters: scopeNames, topics }
+
+  if (INTENT.did.test(q)) {
+    if (!fixLog) return say('The Fix button has not been run on this conversion yet. Press it, then ask me again.')
+    const body = fixLog.split('NEEDS A CONVERTER')[0].trim().split(/\r?\n/)
+    const wanted = scopeNames.length ? body.filter(l => !/^[^:]+: /.test(l) || scopeNames.some(n => l.startsWith(n + ':'))) : body
+    return say(wanted.join('\n'), about)
+  }
+  if (INTENT.how.test(q)) {
+    const list = topics.length ? mine.filter(f => topics.some(t => TOPIC_ROWS[t].some(k => String(f.title).toLowerCase().includes(k)))) : mine
+    const use = list.length ? list : mine
+    if (!use.length) return say('I have nothing to fix' + (scopeNames.length ? ' on ' + names(scopeNames) : '') + ': the saved numbers match Unreal.', about)
+    return say(use.slice(0, 3).map(howTo).join('\n'), { emitters: scopeNames.length ? scopeNames : [use[0].emitter], topics })
+  }
+  if (INTENT.first.test(q)) {
+    if (!mine.length) return say('Nothing stands out. The saved numbers match Unreal.')
+    return say('Start here. ' + howTo(mine[0]), { emitters: [mine[0].emitter], topics: [] })
+  }
+  if (INTENT.list.test(q)) {
+    const list = (rep.emitters || []).map(e => e.name + ' (' + String(e.verdict).toLowerCase() + ')')
+    return say('This effect has ' + list.length + ' part' + (list.length === 1 ? '' : 's') + ': ' + names(list) + '.')
+  }
+  if (INTENT.good.test(q)) {
+    const ok = scope.filter(e => e.verdict === 'MATCHES').length
+    if (scope.length === 1) return say(scope[0].name + (ok ? ' matches on every value I have. ' : ' does not match yet: ' + mine.length + ' thing' + (mine.length === 1 ? ' differs' : 's differ') + '. ') + readbackLine(rep.readback), about)
+    return say(ok + ' of ' + scope.length + ' part' + (scope.length === 1 ? '' : 's') + ' match' + (ok === 1 ? 'es' : '') + ' on every value I have, and ' + mine.length + ' thing' + (mine.length === 1 ? ' differs' : 's differ') + '. ' + readbackLine(rep.readback), about)
+  }
+  if (INTENT.more.test(q) && keep.shown) {
+    const list = all.filter(f => !keep.emitters.length || keep.emitters.includes(f.emitter))
+    if (keep.shown >= list.length) return say('That was everything.', { shown: 0 })
+    return say(list.slice(keep.shown, keep.shown + 4).map((f, i) => one(f, keep.shown + i + 1)).join('\n'), { shown: keep.shown + 4 })
+  }
+  if (topics.length) return say(topicAnswer(rep, scope, topics), Object.assign({ shown: 0 }, about))
+  if (named.length || followsUp || WORDS.all.test(q)) {
+    if (!mine.length) return say(scopeNames.length ? names(scopeNames) + ': I found nothing that differs from Unreal.' : 'I found nothing that differs from what was measured in Unreal.', about)
+    const rest = mine.length - 4
+    return say(mine.slice(0, 4).map((f, i) => one(f, i + 1)).join('\n') + (rest > 0 ? '\n' + rest + ' more. Say "more" to see them.' : ''), Object.assign({ shown: 4 }, about))
+  }
+  return say('I did not get that. Try "what should I fix first", "why is it static", "how do I fix it", "what did the fix change", or name a part: ' + names((rep.emitters || []).slice(0, 6).map(e => e.name)) + '.')
+}
+
+function ask(rep, question) {
+  return converse(rep, question, null, '').text
+}
+
+// Values the report knows exactly, for the Fix button to set without searching
+function fixSettings(rep) {
+  const out = []
+  for (const e of rep.emitters || []) {
+    for (const r of e.compare || []) {
+      if (r.status !== 'differs') continue
+      if (r.what === 'simulation space') out.push(['SET', e.name, 'simulation space', r.unreal].join('|'))
+      else if (r.what === 'loop length (s)' && Number(r.unreal) > 0) out.push(['SET', e.name, 'loop length', Number(r.unreal)].join('|'))
+    }
+  }
+  return out
 }
 
 function load(dir) {
@@ -298,7 +411,7 @@ function load(dir) {
   return { file: files[0], report }
 }
 
-function run(dir, question, notBefore) {
+function run(dir, question, notBefore, memory) {
   const got = load(dir)
   if (!got) return { ok: false, error: 'No particle report in this folder. Convert the particle again to make one.' }
   // The conversion that just finished must have written this report; an older one would show an old diagnosis as new
@@ -306,8 +419,12 @@ function run(dir, question, notBefore) {
   const d = describe(got.report)
   const file = got.file.replace(/\.particlereport\.json$/i, '.particlediagnosis.txt')
   fs.writeFileSync(file, d.text)
+  let fixLog = ''
+  const logFile = got.file.replace(/\.particlereport\.json$/i, '.fixlog.txt')
+  try { if (fs.statSync(logFile).mtimeMs >= fs.statSync(got.file).mtimeMs - 2000) fixLog = fs.readFileSync(logFile, 'utf8') } catch (e) {}
+  const said = question ? converse(got.report, question, memory, fixLog) : null
   return {
-    ok: true, file, text: d.text, count: d.findings.length, answer: question ? ask(got.report, question) : '',
+    ok: true, file, text: d.text, count: d.findings.length, answer: said ? said.text : '', memory: said ? said.memory : null,
     reportFile: got.file.replace(/\.json$/i, '.txt'), report: got.report, findings: d.findings, modified: fs.statSync(got.file).mtimeMs
   }
 }
@@ -329,4 +446,4 @@ function list(root) {
   return out
 }
 
-module.exports = { run, describe, findings, ask, load, list, parseCompare, unrealCompare, readback }
+module.exports = { run, describe, findings, ask, converse, fixSettings, load, list, parseCompare, unrealCompare, readback }
