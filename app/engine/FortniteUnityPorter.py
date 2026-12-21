@@ -1167,8 +1167,10 @@ class Translator:
         p = x["Properties"]
         f = self.function_graph(x)
         if f is None:
-            self.warn("NOT CONVERTED: function %s has no usable graph and was replaced by 0" % inner((p.get("MaterialFunction") or {}).get("ObjectName", "?")))
-            return self.const(0.0)
+            missing = inner((p.get("MaterialFunction") or {}).get("ObjectName", "?"))
+            stand_in = 1.0 if missing in ("AxisAlignedFresnel", "GeneratedBand") else 0.0
+            self.warn("NOT CONVERTED: function %s has no usable graph and was replaced by %g" % (missing, stand_in))
+            return self.const(stand_in)
         fname, fg = f
         self.fn_calls[fname] = self.fn_calls.get(fname, 0) + 1
         fo = self.function_output(fg, p.get("FunctionOutputs", []), out)
@@ -7129,11 +7131,14 @@ def interactive():
             print("choose 1, 2, 3, 4, 5, 6 or 0")
 
 
+SKY_NAME = r"sky(?![a-z])|sky(?:dome|box|sphere|atmosphere|plane|light)|dome"
+
+
 def is_sky_mesh(c):
     """A sky dome: its mesh or component is named for a sky or dome (clouds are not part of the dome)."""
     mesh = (c.get("mesh") or "").split("/")[-1].split(".")[0]
     for n in (mesh, c.get("name") or ""):
-        if re.search(r"sky|dome|skybox|skysphere", n, re.I) and not re.search(r"cloud", n, re.I):
+        if re.search(SKY_NAME, n, re.I) and not re.search(r"cloud", n, re.I):
             return bool(c.get("mesh"))
     return False
 
@@ -7143,13 +7148,13 @@ def run_blueprint_export(bridge, path, out, name, scripts=None):
     src = Source(bridge=bridge, folder=None, cache=None)
     bp = src._json("blueprint", path)
     comps = (bp or {}).get("components") or []
-    words = ("sky", "dome", "sun", "moon", "cloud", "atmosphere", "timeofday")
+    words = ("dome", "sun", "moon", "cloud", "atmosphere", "timeofday")
     names = [(bp or {}).get("blueprint") or "", path]
     for c in comps:
         names.append(c.get("name") or "")
         names.append(c.get("mesh") or "")
         names += [m.get("material") or "" for m in (c.get("materials") or [])]
-    is_sky = bool(bp) and bool(comps) and (any(is_sky_mesh(c) for c in comps) or any(w in n.lower() for n in names for w in words))
+    is_sky = bool(bp) and bool(comps) and (any(is_sky_mesh(c) for c in comps) or any(re.search(SKY_NAME, n, re.I) or any(w in n.lower() for w in words) for n in names))
     if is_sky and not any(is_sky_mesh(c) for c in comps):
         import PropBlueprint
         if PropBlueprint.looks_like_prop(src, path):
@@ -7180,7 +7185,7 @@ def run_blueprint_export(bridge, path, out, name, scripts=None):
     with open(os.path.join(folder, base + ".blueprint.json"), "w", encoding="utf-8") as fh:
         json.dump(bp, fh, indent=2)
     here = scripts or os.path.join(os.path.dirname(os.path.abspath(__file__)), "unity")
-    for fname, sub in (("PorterBlueprintSetup.cs", "Editor"), ("TimeOfDayOverlay.cs", "Editor"), ("TimeOfDayController.cs", "Scripts"), ("PorterSkyRig.cs", "Scripts"), ("PorterSkyLighting.cs", "Scripts"), ("PorterHeightFog.cs", "Scripts"), ("PorterHeightFog.shader", "Scripts")):
+    for fname, sub in (("PorterBlueprintSetup.cs", "Editor"), ("TimeOfDayOverlay.cs", "Editor"), ("TimeOfDayController.cs", "Scripts"), ("PorterSkyRig.cs", "Scripts"), ("PorterSkyLighting.cs", "Scripts"), ("PorterHeightFog.cs", "Scripts"), ("PorterHeightFog.shader", "Scripts"), ("PorterPropBuilder.cs", "Editor"), ("PorterFallbackBuild.cs", "Editor"), ("PorterParticleFallback.shader", "Scripts")):
         srcf = os.path.join(here, fname)
         if not os.path.exists(srcf):
             sys.exit("the Unity scripts are missing from the app (%s)" % here)
