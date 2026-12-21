@@ -301,9 +301,20 @@ def renderer_spec(folder, emname, rtype_name, rp, show_tagged=False):
         if pname and pname != "None" and isinstance(value, (int, float)) and not isinstance(value, bool):
             scalars[str(pname)] = float(value)
     rs["materialScalars"] = scalars
-    for kind in ("VectorParameters", "Vector4Parameters", "TextureParameters"):
+    vectors = {}
+    for kind in ("VectorParameters", "Vector4Parameters"):
+        for entry in params.get(kind) or []:
+            pname, value = entry.get("MaterialParameterName"), entry.get("Value")
+            if pname and pname != "None" and isinstance(value, dict):
+                xyzw = [value.get(a, value.get(b)) for a, b in (("R", "X"), ("G", "Y"), ("B", "Z"), ("A", "W"))]
+                if all(isinstance(v, (int, float)) for v in xyzw):
+                    vectors[str(pname)] = [float(v) for v in xyzw]
+                    continue
+            note("UNSUPPORTED", emname + ": renderer material vector override " + brief(entry, 120) + " could not be read")
+    rs["materialVectors"] = vectors
+    for kind in ("TextureParameters",):
         if params.get(kind):
-            note("UNSUPPORTED", emname + ": renderer material " + kind + " " + brief(params[kind], 120) + " (only scalar overrides are carried)")
+            note("UNSUPPORTED", emname + ": renderer material " + kind + " " + brief(params[kind], 120) + " (only scalar and vector overrides are carried)")
     rs["hidden"] = renderer_hidden(rp, show_tagged)
     if show_tagged and not rs["hidden"]:
         note("INFERRED", emname + ": " + rs["type"] + " renderer has visibility tag " + str(int(rp.get("RendererVisibility") or 0)) + ", and so does every other renderer of its kind in this emitter, so they are views for different cameras; this lowest tag is drawn and the others are left out")

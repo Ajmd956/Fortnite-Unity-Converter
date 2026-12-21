@@ -2200,6 +2200,7 @@ public static partial class PorterPropBuilder
                 log.Add("APPLIED " + name + ": Unreal sort order hint " + order + " as the renderer's Order in Layer (it only orders against other transparent objects of the same sorting layer)");
             }
         }
+        ApplyVectorOverrides(pr, rend, name);
         if (!rend.ContainsKey("materialScalars") || rend["materialScalars"] == null) return;
         var scalars = D(rend["materialScalars"]);
         if (scalars.Count == 0) return;
@@ -2223,6 +2224,44 @@ public static partial class PorterPropBuilder
                 if (target == null) target = own ? m : ScalarCopy(m, name);
                 target.SetFloat(prop, (float)N(kv.Value, 0));
                 log.Add("APPLIED " + name + ": renderer material override " + prop + " = " + N(kv.Value, 0).ToString("0.###", CultureInfo.InvariantCulture));
+            }
+            if (target != null)
+            {
+                EditorUtility.SetDirty(target);
+                mats[i] = target;
+                changed = true;
+            }
+        }
+        if (changed) pr.sharedMaterials = mats;
+    }
+
+    static void ApplyVectorOverrides(ParticleSystemRenderer pr, Dictionary<string, object> rend, string name)
+    {
+        if (!rend.ContainsKey("materialVectors") || rend["materialVectors"] == null) return;
+        var vectors = D(rend["materialVectors"]);
+        if (vectors.Count == 0) return;
+        var mats = pr.sharedMaterials;
+        string ownTail = "_" + Safe(currentBlueprint) + "_" + Safe(name);
+        bool changed = false;
+        for (int i = 0; i < mats.Length; i++)
+        {
+            var m = mats[i];
+            if (m == null) continue;
+            Material target = null;
+            foreach (var kv in vectors)
+            {
+                // same naming as scalar properties, with the vector tag
+                string prop = "_V_" + ScalarPropertyName(kv.Key).Substring(3);
+                if (!m.HasProperty(prop))
+                {
+                    log.Add("CHECK " + name + ": renderer material override '" + kv.Key + "' has no matching property " + prop + " on " + m.name + " (that part of the Unreal material was not converted)");
+                    continue;
+                }
+                var v = L(kv.Value);
+                if (v.Count < 4) continue;
+                if (target == null) target = (m.name.EndsWith(ownTail) || m.name.EndsWith(ownTail + "_params")) ? m : ScalarCopy(m, name);
+                target.SetVector(prop, new Vector4((float)N(v[0], 0), (float)N(v[1], 0), (float)N(v[2], 0), (float)N(v[3], 0)));
+                log.Add("APPLIED " + name + ": renderer material vector override " + prop);
             }
             if (target != null)
             {
