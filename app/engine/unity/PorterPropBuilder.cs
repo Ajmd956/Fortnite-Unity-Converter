@@ -1418,6 +1418,8 @@ public static partial class PorterPropBuilder
             o.objPos = v.vertex.xyz;
         }";
         text = vert.Replace(text, m => body, 1);
+        // the baked path textures and size are only kept on the saved material when the shader declares them in Properties
+        text = System.Text.RegularExpressions.Regex.Replace(text, "Properties\\s*\\{", m => m.Value + "\n        [NoScaleOffset] _TendrilPos (\"Tendril Pos\", 2D) = \"black\" {}\n        [NoScaleOffset] _TendrilColor (\"Tendril Color\", 2D) = \"black\" {}\n        [NoScaleOffset] _TendrilDP0 (\"Tendril DP0\", 2D) = \"black\" {}\n        [NoScaleOffset] _TendrilDP1 (\"Tendril DP1\", 2D) = \"black\" {}\n        _TendrilSize (\"Tendril Size\", Vector) = (2, 2, 0.02, 0)", 1);
         text = System.Text.RegularExpressions.Regex.Replace(text, "PorterBaked0\\(PorterDP4\\([^)]*\\), IN\\.pdp\\)", "IN.pdp");
         text = System.Text.RegularExpressions.Regex.Replace(text, "PorterBaked1\\(PorterDP4\\([^)]*\\), IN\\.pdp\\)", "IN.pdp2");
         text = text.Replace("lerp(IN.color, IN.pcol, _PorterParticleStreams)", "IN.pcol");
