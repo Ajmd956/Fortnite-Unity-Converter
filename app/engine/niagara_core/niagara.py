@@ -687,6 +687,21 @@ def uncooked_store(props):
         blob += base64.b64decode(q.get("VarData") or "")[:size].ljust(size, b"\0")
         entries.append({"Name": q["Name"], "Offset": at, "TypeDef": typedef})
         at += size
+    # An editor export keeps a module's inputs (RandomRange Minimum/Maximum, offsets, scales...) in the script's
+    # RapidIterationParameters; the compiled VM's own list only holds placeholder defaults (0 and 1), so a
+    # RandomRange would give a bare 0-1 number. Overlay the rapid iteration values by name, as the engine does.
+    rapid = props.get("RapidIterationParameters") or {}
+    rapid_data = bytes(rapid.get("ParameterData") or [])
+    rapid_at = {p["Name"]: p["Offset"] for p in rapid.get("SortedParameterOffsets") or [] if (p.get("TypeDef") or {}).get("UnderlyingType") != 1}
+    if rapid_data and rapid_at:
+        for entry in entries:
+            src = rapid_at.get(entry["Name"])
+            if src is None:
+                continue
+            nf, ni = components(entry["TypeDef"])
+            size = 4 * (nf + ni)
+            if src + size <= len(rapid_data):
+                blob[entry["Offset"]:entry["Offset"] + size] = rapid_data[src:src + size]
     resolved = [{"CompileName": d.get("CompileName"), "Name": d.get("Name"), "ResolvedDataInterface": d.get("DataInterface")}
                 for d in props.get("CachedDefaultDataInterfaces") or []]
     return {"CookedExecutionParameterStore": {"ParameterSize": at, "ParameterData": list(blob), "SortedParameterOffsets": entries, "DataInterfaces": []},
