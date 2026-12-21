@@ -1,3 +1,4 @@
+import hashlib
 import json, os, re, sys, math, argparse, shutil, struct, threading, urllib.request, urllib.parse, urllib.error
 from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
@@ -4203,6 +4204,60 @@ def build_fallback(entry, name):
     return "\n".join(o) + "\n", tr
 
 
+MATERIAL_FILE = False
+
+
+def unity_guid(folder, asset, key):
+    """The ID Unity knows an asset by, kept in its .meta. An existing .meta wins; otherwise the ID comes from the shader and
+    file name, so converting again gives the same one and materials keep pointing at the right files."""
+    meta = asset + ".meta"
+    if os.path.exists(meta):
+        with open(meta, encoding="utf-8", errors="replace") as fh:
+            m = re.search(r"^guid: ([0-9a-f]{32})", fh.read(), re.M)
+        if m:
+            return m.group(1)
+    guid = hashlib.md5(("porter:" + key + "/" + os.path.relpath(asset, folder).replace("\\", "/")).encode("utf-8")).hexdigest()
+    with open(meta, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write("fileFormatVersion: 2\nguid: %s\n" % guid)
+    return guid
+
+
+def write_unity_material(folder, shader_name, tex_list):
+    """Writes <shader>.mat beside the shader with every exported texture already in its slot, so the material is ready as
+    soon as the folder is in Unity. Import settings (sRGB, normal map) still come from the texture setup script."""
+    shader_guid = unity_guid(folder, os.path.join(folder, shader_name + ".shader"), shader_name)
+    tex_dir = os.path.join(folder, "Textures")
+    files = {}
+    for f in sorted(os.listdir(tex_dir)) if os.path.isdir(tex_dir) else []:
+        stem, ext = os.path.splitext(f)
+        if ext.lower() != ".meta" and (ext.lower() != ".dds" or stem not in files):
+            files[stem] = f
+    slots, empty = [], []
+    for t in tex_list:
+        f = files.get(t["name"])
+        # a .dds left over from a cube map or volume is not a 2D texture, so Unity cannot put it in these slots
+        if not f or (f.lower().endswith(".dds") and t.get("stack")):
+            empty.append(t["name"])
+            continue
+        slots.append((t["prop"], unity_guid(folder, os.path.join(tex_dir, f), shader_name)))
+    envs = "".join("    - %s:\n        m_Texture: {fileID: 2800000, guid: %s, type: 3}\n"
+                   "        m_Scale: {x: 1, y: 1}\n        m_Offset: {x: 0, y: 0}\n" % s for s in slots)
+    mat = os.path.join(folder, shader_name + ".mat")
+    with open(mat, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write("%%YAML 1.1\n%%TAG !u! tag:unity3d.com,2011:\n--- !u!21 &2100000\nMaterial:\n"
+                 "  serializedVersion: 8\n  m_ObjectHideFlags: 0\n  m_CorrespondingSourceObject: {fileID: 0}\n"
+                 "  m_PrefabInstance: {fileID: 0}\n  m_PrefabAsset: {fileID: 0}\n  m_Name: %s\n"
+                 "  m_Shader: {fileID: 4800000, guid: %s, type: 3}\n  m_ValidKeywords: []\n  m_InvalidKeywords: []\n"
+                 "  m_LightmapFlags: 4\n  m_EnableInstancingVariants: 0\n  m_DoubleSidedGI: 0\n  m_CustomRenderQueue: -1\n"
+                 "  stringTagMap: {}\n  disabledShaderPasses: []\n  m_SavedProperties:\n    serializedVersion: 3\n"
+                 "    m_TexEnvs:%s\n    m_Ints: []\n    m_Floats: []\n    m_Colors: []\n  m_BuildTextureStackReferences: []\n"
+                 % (json.dumps(shader_name), shader_guid, ("\n" + envs.rstrip("\n")) if slots else " []"))
+    unity_guid(folder, mat, shader_name)
+    print("material: %s.mat (%d of %d textures assigned)" % (shader_name, len(slots), len(tex_list)))
+    if empty:
+        print("  left empty on the material: %s" % ", ".join(empty))
+
+
 def convert_fallback(src, entry, material, name, out):
     material_arg = (material or "").replace("\\", "/").split("/")[-1].split(".")[0]
     candidates = [("--name", name), ("app entry name", entry.get("name")), ("material path", material_arg)]
@@ -4259,6 +4314,8 @@ def convert_fallback(src, entry, material, name, out):
     print("wrote %s.shader (%d textures, %d warnings)" % (shader_name, len(tr.textures), len(tr.warnings)))
     print("folder: %s" % folder_shown)
     print("textures copied to Textures: %d of %d" % (len(copied), len(tr.textures)))
+    if MATERIAL_FILE:
+        write_unity_material(folder, shader_name, tex_list)
     for w in tr.warnings:
         print("  warning:", w)
     for n in tr.notes:
@@ -4434,6 +4491,8 @@ def convert(src, material=None, graph=None, entry_file=None, name=None, out=".",
     print("wrote %s.shader (%d textures, %d warnings)" % (shader_name, len(tr.textures), len(tr.warnings)))
     print("folder: %s" % folder_shown)
     print("textures copied to Textures: %d of %d" % (len(copied), len(tr.textures)))
+    if MATERIAL_FILE:
+        write_unity_material(folder, shader_name, tex_list)
     for w in tr.warnings:
         print("  warning:", w)
     for n in tr.notes:
@@ -7289,6 +7348,7 @@ def main():
     ap.add_argument("--keep-local-x", action="store_true", help="do not mirror object-space X for LocalPosition in the pixel stage (the exported Unity mesh has X mirrored relative to Unreal, so mirroring is the default)")
     ap.add_argument("--seconds", type=float, default=6.0, help="with --particle-system: how many seconds of the system to play")
     ap.add_argument("--scripts", default=None, help="with --blueprint: folder holding the Unity scripts to copy")
+    ap.add_argument("--material-file", action="store_true", help="also write a Unity material (.mat) with the textures already assigned")
     ap.add_argument("--no-gui", action="store_true", help="do not point the shader at the Porter inspector (used where no scripts are shipped)")
     ap.add_argument("--sky", action="store_true", help="the material is on a sky dome: draw it first, behind everything, without writing depth")
     ap.add_argument("--expose-globals", action="store_true", help="show the parameter-collection values (the _C_ ones) as material properties instead of fixing them in the shader, so a script can animate them")
@@ -7326,6 +7386,8 @@ def main():
     SKY_MATERIAL = a.sky
     global SHADER_GUI
     SHADER_GUI = not a.no_gui
+    global MATERIAL_FILE
+    MATERIAL_FILE = a.material_file
     if a.expose_globals:
         HARDCODE_GLOBALS = False
     SHOW_ALL_PARAMS = a.show_all_params

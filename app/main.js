@@ -1855,7 +1855,7 @@ ipcMain.handle('engine:convert', async (_e, payload) => {
   const made = []
   const kinds = []
   const convertMaterial = async (p, name, outDir) => {
-    const args = ['--bridge', settings.bridge, '--material', p, '--out', outDir, '--cache', cacheDir]
+    const args = ['--bridge', settings.bridge, '--material', p, '--out', outDir, '--cache', cacheDir, '--material-file']
     if (name) args.push('--name', name)
     const res = await runEngine(args)
     const m = res.output.match(/wrote (.+?)\.shader/)
@@ -3547,6 +3547,38 @@ function unityFolderNow() {
 }
 
 // Copy finished conversions (and the shared script folders next to them) into the Unity project
+// Copies one converted shader folder without undoing work in the Unity project: an asset keeps the ID Unity already gave it
+// (so materials made earlier still find it), an existing material is left alone, and the new material points at those IDs.
+function copyShaderFolder(from, to) {
+  const ids = new Map()
+  const mats = []
+  const kept = []
+  const guidOf = f => (fs.readFileSync(f, 'utf8').match(/^guid: ([0-9a-f]{32})/m) || [])[1]
+  const walk = (a, b) => {
+    fs.mkdirSync(b, { recursive: true })
+    for (const d of fs.readdirSync(a, { withFileTypes: true })) {
+      const src = path.join(a, d.name)
+      const dst = path.join(b, d.name)
+      if (d.isDirectory()) walk(src, dst)
+      else if (/\.mat(\.meta)?$/i.test(d.name)) {
+        if (!fs.existsSync(dst)) mats.push([src, dst])
+        else if (/\.mat$/i.test(d.name)) kept.push(d.name)
+      } else if (/\.meta$/i.test(d.name) && fs.existsSync(dst)) {
+        const ours = guidOf(src)
+        const theirs = guidOf(dst)
+        if (ours && theirs && ours !== theirs) ids.set(ours, theirs)
+      } else fs.copyFileSync(src, dst)
+    }
+  }
+  walk(from, to)
+  for (const [src, dst] of mats) {
+    let text = fs.readFileSync(src, 'utf8')
+    for (const [ours, theirs] of ids) text = text.split(ours).join(theirs)
+    fs.writeFileSync(dst, text)
+  }
+  if (kept.length) send('engine:log', '\nKept your existing material in Unity: ' + kept.join(', ') + '. Delete it there and convert again to get a new one.\n')
+}
+
 function mirrorToUnity(rows, outRoot, sub) {
   try {
     const base = unityFolderNow()
@@ -3559,7 +3591,8 @@ function mirrorToUnity(rows, outRoot, sub) {
     let n = 0
     for (const r of rows || []) {
       if (!r || !r.dir || !fs.existsSync(r.dir)) continue
-      fs.cpSync(r.dir, path.join(dest, path.basename(r.dir)), { recursive: true, force: true })
+      if (sub === 'Shaders') copyShaderFolder(r.dir, path.join(dest, path.basename(r.dir)))
+      else fs.cpSync(r.dir, path.join(dest, path.basename(r.dir)), { recursive: true, force: true })
       n++
     }
     for (const extra of ['Shared', 'Editor']) {
