@@ -349,7 +349,7 @@ def particle_system(loader, sysname, ref):
     import ParticleConverter
     path = (ref or {}).get("ObjectPath") if isinstance(ref, dict) else None
     if loader.source is not None and path:
-        path = path.rpartition(".")[0] + "." + sysname
+        path = package_of(path) + "." + sysname
         before = list(report)
         try:
             PATHS.setdefault(sysname, path)
@@ -395,7 +395,8 @@ def build(folder, bp_name, chain):
     root_tmpl = "DefaultSceneRoot_GEN_VARIABLE"
     nodes = [{"name": bp_name, "parent": -1, "kind": "empty", "loc": [0, 0, 0], "rot": [0, 0, 0], "scale": [1, 1, 1]}]
     all_children = set(c for v in kids.values() for c in v)
-    tops = [t for t in kids if t not in all_children and t != root_tmpl]
+    # The default root is only dropped when nothing hangs under it: skipping one with children loses the whole Blueprint
+    tops = [t for t in kids if t not in all_children and (t != root_tmpl or kids[t])]
 
     def comp_for(tmpl):
         key = tmpl.split(":")[-1] if ":" in tmpl else tmpl
@@ -411,6 +412,10 @@ def build(folder, bp_name, chain):
         base = {"name": name, "parent": parent_idx, "loc": vec(p.get("RelativeLocation")), "rot": rot(p.get("RelativeRotation")), "scale": vec(p.get("RelativeScale3D"), (1, 1, 1))}
         t = c["Type"]
         has_kids = bool(kids.get(tmpl))
+        # Unreal replaces the root component's location and rotation with the actor's when it spawns a Blueprint. What is
+        # saved there is where it sat in the level, and keeping it puts the whole prefab far from its pivot.
+        if parent_idx == 0 and len(tops) == 1:
+            base["loc"], base["rot"] = [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]
         node = None
         if t in SKIP_TYPES:
             note("REMOVED", name + " (" + t + ", gameplay/navigation)")

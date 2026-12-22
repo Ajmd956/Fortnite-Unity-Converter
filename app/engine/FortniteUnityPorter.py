@@ -1393,7 +1393,13 @@ class Translator:
             if self.normal_world is not False:
                 self.uses.add("tangent")
                 return self.normal_world
-        return self.tmp("normalize(WorldNormalVector(IN, float3(0.0, 0.0, 1.0)) + 0.000001).xzy", 3)
+        return self.face_normal("normalize(WorldNormalVector(IN, float3(0.0, 0.0, 1.0)) + 0.000001).xzy")
+
+    def face_normal(self, expr):
+        """Unreal turns the normal of a back face toward the camera. Without that, Fresnel on a two-sided surface (or seen
+        from inside a sphere) reads as fully grazing, and the effect vanishes or floods from those angles."""
+        self.uses.add("facing")
+        return self.tmp("%s * (IN.facing > 0.0 ? 1.0 : -1.0)" % expr, 3)
 
     def object_normal(self):
         if self.mode == "vs":
@@ -3233,8 +3239,8 @@ def build(src, entry, name, graph_path, blend=None, two_sided=None):
         if tangent:
             tn = tr.tmp("normalize(float3(%s.x, lerp(%s.y, -%s.y, _FlipNormalY), max(%s.z, 0.0001)))" % ((par(v.e),) * 4), 3)
             wn = tr.tmp("WorldNormalVector(IN, %s)" % tn.e, 3)
-            return tr.tmp("normalize(%s + 0.000001).xzy" % wn.e, 3)
-        return tr.tmp("normalize(%s + 0.000001)" % par(v.e), 3)
+            return tr.face_normal("normalize(%s + 0.000001).xzy" % wn.e)
+        return tr.face_normal("normalize(%s + 0.000001)" % par(v.e))
 
     tr.normal_hook = final_normal_world
     for n in ("BaseColor", "Metallic", "Roughness", "EmissiveColor", "Opacity", "OpacityMask", "Normal", "AmbientOcclusion", "ShadingModel"):
