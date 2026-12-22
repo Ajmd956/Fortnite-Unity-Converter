@@ -2717,6 +2717,7 @@ float3 BlackBodyUE(float temp)
 """
 
 TONE_HELPERS = r"""
+float _PorterTonemap;
 float3 PorterFilm(float3 c)
 {
     const float slope = 0.88;
@@ -3411,6 +3412,9 @@ def build(src, entry, name, graph_path, blend=None, two_sided=None):
         vr_toggles.append('        [Toggle] _PorterDepthFade ("Depth Fade", Float) = 0')
     if has_wpo:
         vr_toggles.append('        [Toggle] _PorterWpoScale ("Scale Vertex", Float) = %d' % (0 if camera_wpo else 1))
+    opt_tone = unlit and not (sun_cap or cloud_tone or sky_exposure) and bm != "BLEND_Modulate"
+    if opt_tone:
+        vr_toggles.append('        [Toggle] _PorterTonemap ("Unreal Tonemap", Float) = 0')
     if vr_toggles:
         o.append("        [Space(6)]")
         o.extend(vr_toggles)
@@ -3455,7 +3459,7 @@ def build(src, entry, name, graph_path, blend=None, two_sided=None):
     o.append("        #include \"Lighting.cginc\"")
     if "atmosphere" in tr.uses:
         o.extend("        " + l if l else "" for l in ATMOSPHERE_HELPERS.strip("\n").split("\n"))
-    if sky_exposure or sun_cap or cloud_tone:
+    if sky_exposure or sun_cap or cloud_tone or opt_tone:
         o.extend("        " + l if l else "" for l in TONE_HELPERS.strip("\n").split("\n"))
     if cloud_tone:
         o.extend("        " + l if l else "" for l in CLOUD_HELPERS.strip("\n").split("\n"))
@@ -3612,6 +3616,8 @@ def build(src, entry, name, graph_path, blend=None, two_sided=None):
             o.append("            o.Emission = PorterFilm(max(%s, 0.0) * _SkyExposure);" % f3("EmissiveColor"))
         else:
             o.append("            o.Emission = max(%s, 0.0);" % f3("EmissiveColor"))
+            if opt_tone:
+                o.append("            o.Emission = lerp(o.Emission, PorterFilm(o.Emission), _PorterTonemap);")
     else:
         o.append("            o.Albedo = saturate(%s);" % f3("BaseColor"))
         o.append("            o.Metallic = saturate(%s);" % f1("Metallic"))
