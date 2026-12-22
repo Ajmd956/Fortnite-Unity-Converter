@@ -338,6 +338,21 @@ public class PorterShaderGUI : ShaderGUI
 
 // Attaches the inspector above to every converted "UEPort/..." shader: those already in the project and any imported later.
 // Shaders still pointing at the older hand-imported UEPortShaderGUI are moved over to this one.
+class PorterColorDrawer : MaterialPropertyDrawer
+{
+    public override void OnGUI(Rect position, MaterialProperty prop, GUIContent label, MaterialEditor editor)
+    {
+        Vector4 v = prop.vectorValue;
+        bool mixed = EditorGUI.showMixedValue;
+        EditorGUI.showMixedValue = prop.hasMixedValue;
+        EditorGUI.BeginChangeCheck();
+        Color c = EditorGUI.ColorField(position, label, new Color(v.x, v.y, v.z, v.w), true, true, true);
+        if (EditorGUI.EndChangeCheck())
+            prop.vectorValue = new Vector4(c.r, c.g, c.b, c.a);
+        EditorGUI.showMixedValue = mixed;
+    }
+}
+
 class PorterShaderGUIApplier : AssetPostprocessor
 {
     const string EditorLine = "    CustomEditor \"PorterShaderGUI\"";

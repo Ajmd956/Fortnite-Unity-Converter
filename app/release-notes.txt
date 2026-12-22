@@ -1,4 +1,5 @@
 ## Version 3
+- Materials: colors are stored as plain numbers again, so the shader gets the exact Unreal value, and you still edit them with a color picker. Reconvert a material and make a new Unity material from it
 - Materials: unlit shaders now have an Unreal Tonemap checkbox (off by default) that rolls off bright colors the way Unreal does. Reconvert a material to get it. Leave it off if your world already tonemaps
 - Materials: every texture that carries color now has its own Tint picker under Colors (white leaves it unchanged, black removes its color), so colors that come from a texture and not from a fixed value can be edited too
 - Materials: a texture that exports completely blank (every pixel 0) is now reported in the conversion warnings instead of silently reading as black
