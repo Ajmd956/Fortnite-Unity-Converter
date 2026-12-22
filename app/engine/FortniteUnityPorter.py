@@ -3768,6 +3768,87 @@ def texture_stats(path):
     return {"blank": blank, "chroma": total / seen if seen else 0.0}
 
 
+def porter_runtime_fixes(folder, shader_name):
+    """Values the game sets while running are only placeholders in the cooked material.
+    Take them from the converted object, so the glow follows the prop wherever it is placed."""
+    path = os.path.join(folder, shader_name + ".shader")
+    if not os.path.isfile(path):
+        return
+    with open(path, encoding="utf-8", newline="") as fh:
+        old = fh.read()
+    obj = "(float3(unity_ObjectToWorld._m03, unity_ObjectToWorld._m23, unity_ObjectToWorld._m13) * 100.0)"
+    new = re.sub(r"_C_CenterLocation\.(?:rgb|xyz)\b", obj, old)
+    # A per-object random offset built from each pixel's position cuts one mesh into stripes.
+    new = re.sub(r"(FPU_NZ\(_S_Random\);(?:(?!FPU_NZ\(_S_Random\)).)*?float \w+ = )frac\(\w+\);",
+                 r"\1frac(dot(float3(unity_ObjectToWorld._m00_m10_m20), float3(12.99, 78.23, 37.72)));",
+                 new, flags=re.S)
+    if new != old:
+        with open(path, "w", encoding="utf-8", newline="") as fh:
+            fh.write(new)
+
+
+# Look fixes for the Zero Point prop materials, matched by material name.
+# Colours are sampled from in-game reference shots, not read from the material.
+def _porter_insert(t, props, decls):
+    i = t.index("{", t.index("Properties")) + 1
+    t = t[:i] + "\n" + "".join("        %s\n" % p for p in props) + t[i:]
+    i = t.index("struct Input")
+    return t[:i] + decls + "\n        " + t[i:]
+
+
+_PORTER_HAZE = """$1
+            o.Alpha = saturate(o.Alpha * _FixOpacity);
+            float3 fixC = float3(unity_ObjectToWorld._m03, unity_ObjectToWorld._m13, unity_ObjectToWorld._m23);
+            float fixS = length(float3(unity_ObjectToWorld._m00_m10_m20));
+            fixC.y += 1.5 * fixS;
+            float3 fixD = normalize(IN.worldPos - _WorldSpaceCameraPos);
+            float fixT = dot(fixC - _WorldSpaceCameraPos, fixD);
+            float3 fixP = _WorldSpaceCameraPos + fixD * fixT - fixC;
+            float fixRad = max(14.0 * fixS, 0.001);
+            float fixFront = step(distance(IN.worldPos, _WorldSpaceCameraPos), fixT + 1.0) * step(-1.0, fixP.y);
+            o.Alpha *= lerp(1.0, max(smoothstep(fixRad * 0.7, fixRad * 1.1, length(fixP)), _FixFrontHaze), fixFront);"""
+
+
+def porter_prop_fixes(folder, shader_name):
+    path = os.path.join(folder, shader_name + ".shader")
+    if not shader_name.startswith(("M_NexCoInk", "M_NexCo2_Figment", "M_StarField", "M_NexFloor")) or not os.path.isfile(path):
+        return
+    with open(path, encoding="utf-8", newline="") as fh:
+        raw = fh.read()
+    t = raw.replace("\r\n", "\n")
+    if "_Fix" in t or "struct Input" not in t:
+        return
+
+    if shader_name.startswith("M_NexCoInk") and "alpha:fade" in t:
+        t = re.sub(r"#pragma surface surf Standard[^\n]*", "#pragma surface surf Unlit vertex:vert alpha:fade noshadow nofog noforwardadd nolightmap noambient", t)
+        t = re.sub(r"\n\s*o\.(Metallic|Smoothness|Occlusion) = [^\n]*", "", t)
+        a, b = t.index("float3 nWorldUE"), t.index("o.Alpha = saturate(")
+        t = t[:a] + "o.Normal = float3(0.0, 0.0, 1.0);\n            " + t[b:]
+        t = t.replace("inout SurfaceOutputStandard o", "inout SurfaceOutput o")
+        t = re.sub(r"(o\.Emission = [^\n]*);", r"\1 * _FixTint.rgb;", t)
+        t = re.sub(r"(o\.Alpha = saturate\([^\n]*\));", lambda m: _PORTER_HAZE.replace("$1", m.group(1) + ";"), t)
+        t = t.replace("void vert(", "half4 LightingUnlit(SurfaceOutput s, half3 lightDir, half atten) { return half4(0.0, 0.0, 0.0, s.Alpha); }\n\n        void vert(", 1)
+        t = _porter_insert(t, ['_FixTint ("Fix: Tendril Tint", Vector) = (0.45, 0.55, 0.86, 1)',
+                               '_FixOpacity ("Fix: Tendril Opacity", Range(0, 3)) = 1.9',
+                               '_FixFrontHaze ("Fix: Haze Over Dome", Range(0, 1)) = 0.35'],
+                           "float4 _FixTint; float _FixOpacity; float _FixFrontHaze;")
+    elif shader_name.startswith("M_NexCo2_Figment"):
+        t = t.replace("o.Alpha = 1.0;", "o.Emission *= _FixTint.rgb;\n            o.Alpha = 1.0;", 1)
+        t = _porter_insert(t, ['_FixTint ("Fix: Dome Tint", Vector) = (0.6, 0.85, 1.15, 1)'], "float4 _FixTint;")
+    elif shader_name.startswith("M_StarField"):
+        t = re.sub(r"(o\.Alpha = saturate\(1\.0\);)",
+                   r"o.Emission *= _FixSparkle * smoothstep(2.0, 0.4, IN.objPos.y) * smoothstep(-1.5, -0.8, IN.objPos.y);\n            \1", t)
+        t = _porter_insert(t, ['_FixSparkle ("Fix: Sparkle Strength", Range(0, 2)) = 0.8'], "float _FixSparkle;")
+    elif shader_name.startswith("M_NexFloor"):
+        t = t.replace("o.Alpha = 1.0;", "o.Emission *= _FixFloorGlow;\n            o.Alpha = 1.0;", 1)
+        t = _porter_insert(t, ['_FixFloorGlow ("Fix: Floor Glow", Range(0, 1)) = 0.2'], "float _FixFloorGlow;")
+
+    if "\r\n" in raw:
+        t = t.replace("\n", "\r\n")
+    with open(path, "w", encoding="utf-8", newline="") as fh:
+        fh.write(t)
+
+
 def apply_texture_tints(folder, shader_name, tr):
     tex_dir = os.path.join(folder, "Textures")
     path = os.path.join(folder, shader_name + ".shader")
@@ -4498,6 +4579,8 @@ def convert(src, material=None, graph=None, entry_file=None, name=None, out=".",
                          "stack": bool(v.get("sheet")) or str(info.get("Kind", "2d")).lower() != "2d"})
     copied, missing, kept = export_textures(src, tr, folder)
     apply_texture_tints(folder, shader_name, tr)
+    porter_runtime_fixes(folder, shader_name)
+    porter_prop_fixes(folder, shader_name)
     for w in low_res_texture_warnings(tr, tex_info):
         tr.warn(w)
         print("  low-res texture: %s" % w)
