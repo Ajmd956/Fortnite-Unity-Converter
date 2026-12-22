@@ -1172,7 +1172,7 @@ public static partial class PorterPropBuilder
         var tr = ps.trails;
         tr.enabled = true;
         tr.mode = ParticleSystemTrailMode.Ribbon;
-        tr.ribbonCount = 1;
+        tr.ribbonCount = mod.ContainsKey("ribbonCount") ? Mathf.Max(1, (int)N(mod["ribbonCount"], 1)) : 1;
         tr.ratio = 1f;
         tr.lifetime = 1f;
         tr.minVertexDistance = 0.02f;
@@ -1195,7 +1195,7 @@ public static partial class PorterPropBuilder
         var mat = FindMaterial(matName);
         if (mat == null && !string.IsNullOrEmpty(matName)) Miss("material", matName, "its converted shader");
         pr.trailMaterial = mat;
-        log.Add("APPROX " + name + ": ribbon renderer built as the Trails module in Ribbon mode (one ribbon joining the particles in birth order, width over the trail from the replay, stretched UVs); Niagara's ribbon IDs, UV tiling and twist are not carried");
+        log.Add("APPROX " + name + ": ribbon renderer built as the Trails module in Ribbon mode (" + tr.ribbonCount + " ribbon(s) joining the particles in birth order, width over the trail from the replay, stretched UVs); Niagara's ribbon IDs, UV tiling and twist are not carried");
     }
 
     static bool BuildTendrils(ParticleSystem ps, ParticleSystemRenderer pr, Dictionary<string, object> mod, Dictionary<string, object> r, string name)
@@ -1628,7 +1628,7 @@ public static partial class PorterPropBuilder
             ms = Vector3.Scale(ms, P(usableScale));
             msLo = ms; msHi = ms;
             if (usableScale != modScale)
-                log.Add("APPROX " + name + ": initial mesh scale " + modScale.ToString() + " has a zero axis, which is treated as 1 so the mesh keeps its thickness and its other axes still scale");
+                log.Add("APPROX " + name + ": initial mesh scale " + modScale.ToString() + " has a zero axis, which is treated as 1 so the mesh keeps its size on that axis (a stretch the game drives with its own parameter reads 0 in the converter)");
             if (scaleRange)
             {
                 // each particle's own starting size is drawn from this range in Unreal: keep the range per axis

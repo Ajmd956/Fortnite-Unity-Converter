@@ -243,13 +243,15 @@ class Recorder:
         if width is None or position is None or ids is None:
             return
         order = e.attribute("RibbonLinkOrder")
+        ribbon = e.attribute("RibbonID")
         extra = [e.attribute("DynamicMaterialParameter"), e.attribute("DynamicMaterialParameter1")]
         for j in range(count):
             if life[j] <= 0:
                 continue
             key = int(ids[0, j])
             p = self.ribbon.setdefault(key, {"born": float(t0 - age[j]), "life": float(life[j]),
-                                             "order": float(order[0, j]) if order is not None else float(key), "samples": []})
+                                             "order": float(order[0, j]) if order is not None else float(key), "samples": [],
+                                             "ribbon": tuple(ribbon[:, j].tolist()) if ribbon is not None else ()})
             values = [np.array(position[:3, j], np.float64), np.array(width[:1, j], np.float64),
                       np.array(color[:4, j], np.float64) if color is not None else np.ones(4)]
             values += [np.array(a[:4, j], np.float64) if a is not None else np.ones(4) for a in extra]
@@ -262,13 +264,15 @@ RIBBON_AGES = 64
 def ribbon_paths(r, seconds):
     """Every ribbon that was born inside the play: its points in link order, each sampled on the same ages.
     One row per age: x, y, z, width, colour rgba, dynamic parameter 0 and 1. None when it cannot be told apart."""
-    strands = []
+    strands, latest = [], {}        # latest: each ribbon ID's newest strand
     for p in sorted(r.ribbon.values(), key=lambda x: (x["born"], x["order"])):
         if p["born"] >= seconds - DT:
             continue
-        if not strands or p["born"] - strands[-1]["born"] > 0.05:
-            strands.append({"born": p["born"], "life": p["life"], "points": []})
-        strands[-1]["points"].append(p)
+        strand = latest.get(p["ribbon"])
+        if strand is None or p["born"] - strand["born"] > 0.05:
+            strand = latest[p["ribbon"]] = {"born": p["born"], "life": p["life"], "points": []}
+            strands.append(strand)
+        strand["points"].append(p)
     if not strands or len(strands) > 32:
         return None
     grid = np.linspace(0.0, 1.0, RIBBON_AGES)
@@ -286,6 +290,19 @@ def ribbon_paths(r, seconds):
             rows.append([[r4(v) for v in row] for row in cols])
         s["born"], s["life"], s["points"] = r4(max(0.0, s["born"])), r4(s["life"]), rows
     return strands
+
+
+def ribbon_count(r):
+    """How many ribbons Unity's Trails module needs. 1 when only one is ever alive; N when N ribbon IDs take
+    turns in birth order (Unity deals particles out to its ribbons in turn); 0 when they cannot be separated that way."""
+    points = sorted(r.ribbon.values(), key=lambda x: (x["born"], x["order"]))
+    at_once = max((len({q["ribbon"] for q in points if q["born"] <= p["born"] < q["born"] + q["life"]}) for p in points), default=1)
+    if at_once <= 1:
+        return 1
+    ids = [p["ribbon"] for p in points]
+    if len(set(ids)) == at_once and all(ids[i] == ids[i % at_once] for i in range(len(ids))):
+        return at_once
+    return 0
 
 
 DIAG_TIMES = (0.1, 0.5, 1.0, 2.0, 4.0)
@@ -338,7 +355,8 @@ def gate_values(params):
     out = {}
     for p in params:
         name, equals, value = p.partition("=")
-        out[name] = int(value) if equals else [1.0]
+        # "name=3" is an int parameter, "name=8.0" a float one
+        out[name] = ([float(value)] if "." in value else int(value)) if equals else [1.0]
     return out
 
 
@@ -380,6 +398,51 @@ def find_gates(exports, system, recorders, seconds):
             if woke and (best is None or len(woke) > len(best[1])):
                 best = (["%s=%d" % (n, value)], woke)
     return best
+
+
+def size_peaks(exports, user, seconds):
+    """{mesh-only emitter: the largest Scale its particles reach on each axis} over a play."""
+    system = niagara.System(exports, seed=1, user=user)
+    peaks = {}
+    for _ in range(int(round(seconds / DT))):
+        system.tick(DT)
+        for e in system.emitters:
+            count = int(e.data.count)
+            scale = e.attribute("Scale") if count and mesh_only(system, e) else None
+            if scale is not None:
+                now = np.abs(np.array(scale[:3, :count], np.float64)).max(axis=1)
+                peaks[e.name] = np.maximum(peaks.get(e.name, 0.0), now)
+        if system.done:
+            break
+    return system, peaks
+
+
+def curve_end(exports):
+    """The last key time of the system's longest curve: how far a game timeline that drives it runs."""
+    ends = [key.get("Time", 0.0) for e in exports if str(e.get("type")).startswith("NiagaraDataInterface")
+            for curve in e["props"].values() if isinstance(curve, dict) for key in curve.get("Keys") or []]
+    return float(max(ends, default=1.0))
+
+
+def find_stretch(exports, seconds):
+    """Mesh emitters that spawn but stay flat on an axis may wait on a user float the game raises (a tendril's
+    grow amount). Try each float that is 0, alone, running the asset's own scripts: first at the end of the asset's
+    longest curve (a timeline, fully played), then at 1. Returns {emitter: ["name=value"]} for those that gain a
+    size on every flat axis."""
+    system, base = size_peaks(exports, {}, seconds)
+    flat = {n: p < 1e-4 for n, p in base.items() if (p < 1e-4).any() and not (p < 1e-4).all()}
+    found = {}
+    if not flat:
+        return found
+    for name, tname, value in system.users():
+        if tname != "NiagaraFloat" or value:
+            continue
+        for at in sorted({1.0, max(1.0, curve_end(exports))}, reverse=True):
+            _, peaks = size_peaks(exports, {name: [at]}, seconds)
+            for emitter, axes in flat.items():
+                if emitter not in found and emitter in peaks and (peaks[emitter][axes] >= 1e-4).all():
+                    found[emitter] = ["%s=%.2f" % (name, at)]
+    return found
 
 
 # ---------------------------------------------------------------- what it says
@@ -969,6 +1032,7 @@ def summarize(system, e, r, required, approximate):
         "motion": motion_fit(r) if MOTION_FIT else None,
         "radialBirth": radial_birth(r, e.name) if e.local else None,
         "ribbonPaths": ribbon_paths(r, r.window) if r.ribbon and r.window else None,
+        "ribbonCount": ribbon_count(r) if r.ribbon else None,
         "incompleteStreams": list(getattr(r, "incomplete", [])),
         "noAge": bool(r.total and not r.ages),
         "renderers": renderers(system, e),
@@ -1025,14 +1089,31 @@ def _replay(exports, name, source, seconds):
         for n in woke:
             recorders[n] = grec[n]
             gated[n] = params
+    stretched = {}      # emitter: the play it is read from
+    plays = {}
+    for n, params in find_stretch(exports, min(seconds, 3.0)).items():
+        if n in gated:
+            continue
+        print("%s is flat until the game raises %s: read there" % (n, ", ".join(params)))
+        key = tuple(params)
+        if key not in plays:
+            plays[key] = play(exports, gate_values(key), total)
+        psys, prec = plays[key]
+        if n in prec and prec[n].total > 0:
+            prec[n].window = seconds
+            recorders[n] = prec[n]
+            gated[n] = params
+            stretched[n] = psys
     system.diag_recorders = recorders
     approximate = set(system.approximate)
     emitters = []
     for e in system.emitters:
-        source_emitter = next((x for x in gsys.emitters if x.name == e.name), e) if e.name in gated else e
+        played = stretched.get(e.name) or (gsys if e.name in gated else None)
+        source_emitter = next((x for x in played.emitters if x.name == e.name), e) if played else e
         emitters.append(summarize(system, source_emitter, recorders[e.name], gated.get(e.name, []), approximate))
     for em in emitters:
         em["streamSeconds"] = r4(seconds)
+        em["stretched"] = em["name"] in stretched
     extend_streams(exports, emitters, recorders, gated, seconds)
     extend_persistent(exports, emitters, recorders, gated, seconds)
     return system, emitters, skipped
@@ -1256,5 +1337,6 @@ def extend_streams(exports, emitters, recorders, gated, seconds):
             em["motion"] = motion_fit(rec)
         if rec.ribbon:
             em["ribbonPaths"] = ribbon_paths(rec, seconds) or em.get("ribbonPaths")
+            em["ribbonCount"] = ribbon_count(rec)
         em["incompleteStreams"] = list(getattr(rec, "incomplete", []))
         em["streamSeconds"] = r4(longer)

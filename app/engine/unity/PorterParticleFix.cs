@@ -5,7 +5,7 @@ using PS = UnityEngine.ParticleSystem;
 // Fix button: tries setting changes on a copy of the prefab, measures each, keeps only what gets closer to Unreal.
 public class PorterParticleFix
 {
-    class T { public string name; public float t; public int alive; public float[] spread, size; }
+    class T { public string name; public float t; public int alive; public float[] spread, size; public bool[] flat; }
     static readonly string[] Knobs = { "emission count", "lifetime", "start size", "speed", "shape scale", "gravity", "size X", "size Y", "size Z", "shape X", "shape Y", "shape Z", "velocity X", "velocity Y", "velocity Z" };
     static readonly float[] Steps = { 0.5f, 0.67f, 0.8f, 0.9f, 0.95f, 1.05f, 1.1f, 1.25f, 1.5f, 2f };
 
@@ -22,6 +22,17 @@ public class PorterParticleFix
             string path = lines[0];
             var sets = lines.Skip(1).Where(l => l.StartsWith("SET|")).Select(l => l.Split('|')).ToList();
             var targets = lines.Skip(1).Where(l => !l.StartsWith("SET|")).Select(l => l.Split('|')).Select(p => new T { name = Norm(p[0]), t = float.Parse(p[1], CultureInfo.InvariantCulture), alive = int.Parse(p[2]), spread = Nums(p[3]), size = Nums(p[4]) }).ToList();
+            // An axis Unreal measured as 0 at every moment (a spline mesh the game stretches with a parameter the converter
+            // cannot drive) keeps the converter's stand-in: fitting it to 0 would shrink the mesh away
+            foreach (var group in targets.GroupBy(x => x.name))
+            {
+                var flat = new bool[3];
+                for (int a = 0; a < 3; a++)
+                    flat[a] = group.Any(x => x.size != null && a < x.size.Length) && group.All(x => x.size == null || a >= x.size.Length || Mathf.Abs(x.size[a]) < 0.0001f);
+                foreach (var x in group) x.flat = flat;
+                for (int a = 0; a < 3; a++)
+                    if (flat[a]) skipped.AppendLine(group.First().name + ": size " + "XYZ"[a] + " is 0 in Unreal's replay, so it was left as the converter built it");
+            }
             var go = (GameObject)PrefabUtility.InstantiatePrefab(AssetDatabase.LoadAssetAtPath<GameObject>(path));
             bool changed = false;
             AssetDatabase.DeleteAsset(path.Substring(0, path.Length - ".prefab".Length) + "_Fixed.prefab");
@@ -179,7 +190,7 @@ public class PorterParticleFix
             got /= n;
             var f = new Vector4(age, 1f, 1f, 1f);
             for (int a = 0; a < 3; a++)
-                if (a < w.size.Length && got[a] > 0.0001f) f[a + 1] = Mathf.Clamp(w.size[a] / got[a], 0.2f, 5f);
+                if (a < w.size.Length && !w.flat[a] && got[a] > 0.0001f) f[a + 1] = Mathf.Clamp(w.size[a] / got[a], 0.2f, 5f);
             points.Add(f);
         }
         ps.Stop(false, ParticleSystemStopBehavior.StopEmittingAndClear);
@@ -271,7 +282,7 @@ public class PorterParticleFix
             for (int a = 0; a < 3; a++)
             {
                 if (w.spread != null) errors.Add(Mathf.Abs(spread[a] - w.spread[a]) / Mathf.Max(w.spread[a], 0.2f));
-                if (w.size != null && a < w.size.Length) errors.Add(Mathf.Abs(mean[a] - w.size[a]) / Mathf.Max(w.size[a], 0.02f));
+                if (w.size != null && a < w.size.Length) errors.Add(w.flat[a] ? 0f : Mathf.Abs(mean[a] - w.size[a]) / Mathf.Max(w.size[a], 0.02f));
             }
         }
         ps.Stop(false, ParticleSystemStopBehavior.StopEmittingAndClear);

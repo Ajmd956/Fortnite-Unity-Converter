@@ -130,7 +130,9 @@ def compare_emitter(summary, spec, peak_of):
     colour = summary.get("colorCurve") or []
     if colour:
         peak_u = max(max(p.get("r", 0), p.get("g", 0), p.get("b", 0)) for p in colour)
-        peak_y = peak_of(spec)
+        # the Unreal curve is the particle's "Color": a renderer bound to another attribute (a light, a flare) is not its match
+        same = [r_ for r_ in spec.get("renderers") or [] if r_.get("colorAttr") in (None, "Color")]
+        peak_y = peak_of(dict(spec, renderers=same))
         ok = close(peak_u, peak_y) if peak_y else False
         rows.append(row("brightest colour channel", peak_u, peak_y, "ok" if ok else "differs", "" if ok else "Unity colour peak is capped or averaged"))
 

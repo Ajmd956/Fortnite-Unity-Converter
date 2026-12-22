@@ -851,6 +851,10 @@ def scripted_emitter_spec(loader, system, em, seconds):
         mods["ribbonWidth"] = motion["width"]
     if em.get("ribbonPaths"):
         mods["ribbonPaths"] = {"strands": em["ribbonPaths"], "period": seconds}
+    if em.get("ribbonCount") == 0:
+        note("MISSING", name + ": several ribbons are alive at once and Unity cannot tell them apart, so its ribbon may join particles of different ribbons")
+    elif (em.get("ribbonCount") or 1) > 1:
+        mods["ribbonCount"] = em["ribbonCount"]
     if em.get("radialBirth"):
         mods["radialBirth"] = em["radialBirth"]
         mods.pop("velocity", None)
@@ -881,7 +885,9 @@ def scripted_emitter_spec(loader, system, em, seconds):
         note("UNSUPPORTED", name + ": no enabled renderer")
         return None
     note("APPROX", name + ": scripted emitter, built from a replay of its scripts (spawn counts, lifetime, colour and size curves, and starting position, velocity and rotation as ranges)")
-    if em["requires"]:
+    if em.get("stretched"):
+        note("INFERRED", name + ": its mesh stays flat until the game raises " + ", ".join(em["requires"]) + ", so the replay held it there; the game's animation of that value is not reproduced")
+    elif em["requires"]:
         note("INFERRED", name + ": only emits when the game sets " + ", ".join(r if "=" in r else r + "=1" for r in em["requires"]) + ", the replay set it")
     start_delay = 0.0
     if rate and not period and not bursts:
