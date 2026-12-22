@@ -1,4 +1,4 @@
-import json, math, os, re, sys
+import json, math, os, re, struct, sys
 
 from PropBlueprint import report, PATHS, note, load, short, asset_name, vec, rot, dist, rpy_dist, mesh_slots, package_of, finish, Loader
 
@@ -1020,6 +1020,39 @@ def placeholder_curves(system, name, sprite):
     return mods, "; ".join(notes) + " (the curves are stored over 0 to 1 of the particle's life, which Unreal does not say outright)"
 
 
+def uncooked_inputs(system, handle, version):
+    """Module inputs an uncooked emitter still stores, as {(module, input): [floats]}. Empty for a cooked system."""
+    if any(key[0] == handle.get("Id") for key in getattr(system, "cooked", {})):
+        return {}
+    found = {}
+    for stage in ("SpawnScriptProps", "UpdateScriptProps", "EmitterUpdateScriptProps"):
+        try:
+            props = system.export(version[stage]["Script"])["props"]
+            store = props.get("RapidIterationParameters") or {}
+            data = bytes(store.get("ParameterData") or [])
+            for p in store.get("SortedParameterOffsets") or []:
+                m = re.search(r"\.(InitializeParticle|SpawnRate)\d*\.([^.]+)$", str(p.get("Name")))
+                kind = str((p.get("TypeDef") or {}).get("ClassStructOrEnum"))
+                width = 3 if "Vector3" in kind or "NiagaraPosition" in kind else 2 if "Vector2" in kind else 1 if "Float" in kind else 0
+                at = p.get("Offset")
+                if m and width and at is not None and at + 4 * width <= len(data):
+                    found[(m.group(1), m.group(2))] = list(struct.unpack_from("<%df" % width, data, at))
+        except Exception:
+            continue
+    return found
+
+
+def stored_range(found, name):
+    """(min, max) of an InitializeParticle input, only when exactly one of the fixed and random forms is stored."""
+    fixed = found.get(("InitializeParticle", name))
+    low, high = found.get(("InitializeParticle", name + " Min")), found.get(("InitializeParticle", name + " Max"))
+    if fixed is not None and low is None and high is None:
+        return fixed, fixed
+    if fixed is None and low is not None and high is not None:
+        return low, high
+    return None
+
+
 def gpu_placeholder_spec(loader, system, handle, version):
     """A GPU emitter whose cook kept only the compiled GPU shader, built from what the asset still stores: its renderers
     (material or mesh), whether it simulates in local space, its fixed bounds as the area particles spread over, and its
@@ -1060,6 +1093,34 @@ def gpu_placeholder_spec(loader, system, handle, version):
             mods["velocityType"] = "Linear"
     else:
         mods["meshScale"] = {"min": xyz([1.0, 1.0, 1.0]), "max": xyz([1.0, 1.0, 1.0])}
+    found = uncooked_inputs(system, handle, version)
+    read = []
+    life_low = life_high = life
+    got = stored_range(found, "Lifetime")
+    if got and 0.0 < got[0][0] <= got[1][0] <= 600.0:
+        life_low, life_high = got[0][0], got[1][0]
+        life = (life_low + life_high) / 2.0
+        mods["lifetime"] = {"min": life_low, "max": life_high}
+        read.append("lifetime %g to %g s" % (round(life_low, 3), round(life_high, 3)))
+    size_known = False
+    if sprite:
+        got = stored_range(found, "Uniform Sprite Size")
+        if got:
+            got = ([got[0][0]] * 2, [got[1][0]] * 2)
+        else:
+            got = stored_range(found, "Sprite Size")
+        if got and len(got[0]) >= 2 and max(got[1][:2]) > 0.0:
+            mods["spriteSize"] = {"min": xyz([got[0][0], got[0][1], 0.0]), "max": xyz([got[1][0], got[1][1], 0.0])}
+            size_known = True
+            read.append("sprite size %g to %g cm" % (round(got[0][0], 2), round(got[1][0], 2)))
+    rate = count / life
+    stored_rate = found.get(("SpawnRate", "SpawnRate"))
+    if stored_rate and stored_rate[0] > 0.0:
+        rate = stored_rate[0]
+        count = min(max(int(rate * life_high) + 1, 1), PLACEHOLDER_MAX_COUNT)
+        read.append("spawn rate %g per second" % round(rate, 2))
+    if read:
+        note("INFERRED", name + ": read from the uncooked asset: " + ", ".join(read))
     curve_mods, curve_note = placeholder_curves(system, name, sprite)
     mods.update(curve_mods)
     if curve_note:
@@ -1073,7 +1134,7 @@ def gpu_placeholder_spec(loader, system, handle, version):
             ("spread over its fixed bounds " + str([round(x) for x in box[0]]) + " to " + str([round(x) for x in box[1]]) + " cm") if box is not None else "no usable bounds, spawns at its origin",
             "local space" if bool(version.get("bLocalSpace", False)) else "world space"]
     note("INFERRED", name + ": GPU emitter placeholder, its simulation lives only in the GPU shader so its real spawn, motion, size and colour could not be read. Built from what the asset stores (" + "; ".join(kept) +
-         "). Guessed: lifetime " + str(life) + " s, " + ("sprite size " + str(int(PLACEHOLDER_SPRITE_CM)) + " cm" if sprite else "mesh scale 1") + (", upward spread velocity so the velocity-aligned sprite has a direction" if "velocity" in mods else "") + ", spawn rate " + str(round(count / life, 1)) + " per second" + (" (allocation mode " + mode + ")" if mode else "") + ". The object is left switched off in the prefab so a wrong-looking stand-in is not shown by default")
+         "). " + ("Anything not listed as read from the asset is guessed: " if read else "Guessed: ") + "lifetime " + str(round(life, 2)) + " s, " + (("sprite size from the asset" if size_known else "sprite size " + str(int(PLACEHOLDER_SPRITE_CM)) + " cm") if sprite else "mesh scale 1") + (", upward spread velocity so the velocity-aligned sprite has a direction" if "velocity" in mods else "") + ", spawn rate " + str(round(rate, 1)) + " per second" + (" (allocation mode " + mode + ")" if mode else "") + ". The object is left switched off in the prefab so a wrong-looking stand-in is not shown by default")
     return {
         "name": name,
         "local": bool(version.get("bLocalSpace", False)),
@@ -1081,7 +1142,7 @@ def gpu_placeholder_spec(loader, system, handle, version):
         "placeholder": True,
         "loop": {"duration": {"min": life, "max": life}, "delay": None, "delayEnabled": False, "delayFirstOnly": False,
                  "behavior": "Infinite"},
-        "spawn": [{"type": "Rate", "time": 0.0, "amount": None, "rate": {"min": count / life, "max": count / life}}],
+        "spawn": [{"type": "Rate", "time": 0.0, "amount": None, "rate": {"min": rate, "max": rate}}],
         "modules": mods,
         "renderers": renderers,
         "unhandledModules": [],

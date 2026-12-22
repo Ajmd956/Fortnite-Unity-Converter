@@ -1,4 +1,5 @@
 ## Version 3
+- Particles: the stand-in for an uncooked GPU emitter now uses the lifetime, sprite size and spawn rate stored in the asset where there are any
 - Particles: a GPU emitter from an uncooked asset now gets an approximate stand-in instead of being left out
 - Materials: fixed a compile error (_FlipNormalY) in unlit shaders that read a normal map
 - Materials: colors are stored as plain numbers again, so the shader gets the exact Unreal value, and you still edit them with a color picker. Reconvert a material and make a new Unity material from it
