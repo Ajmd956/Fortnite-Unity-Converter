@@ -513,6 +513,7 @@ static class AssetExport
         {
             var sb = new StringBuilder();
             sb.Append("[diag] class=").Append(obj?.GetType().Name).Append(" exportType=").Append(obj?.ExportType).Append(" name=").Append(obj?.Name);
+            if (obj is UStaticMesh) sb.Append(" [uefn-mesh-reader] ").Append(UefnMeshFile.Why(provider, stem));
             if (obj is UStaticMesh) sb.Append(" [uefn-mesh] ").Append(FortnitePorting.MaterialPorter.EditorPayload.Summarize(provider, stem));
             if (obj is UStaticMesh sm) sb.Append(" bCooked=").Append(sm.bCooked).Append(" renderData=").Append(sm.RenderData is null ? "null" : "lods=" + (sm.RenderData.LODs?.Length.ToString() ?? "null"));
             if (obj is CUE4Parse.UE4.Assets.Exports.Engine.USkinnedAsset sk) sb.Append(" lodModels=").Append(sk.LODModels?.Length.ToString() ?? "null").Append(" lodInfo=").Append(sk.LODInfo?.Length.ToString() ?? "null").Append(" nanite=").Append(sk.NaniteResources is null ? "none" : "yes");

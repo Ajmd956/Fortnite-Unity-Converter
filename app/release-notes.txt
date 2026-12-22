@@ -1,4 +1,5 @@
 ## Version 3
+- UEFN models: when an uncooked mesh cannot be read, the log now says which part of the file the reader stopped at
 - Materials: fixed effects that vanished or cut off at some camera angles. Shaders that read the surface normal (Fresnel, angle fades) were not getting the real one. Reconvert to get the fix
 - Particles: particles that all fly straight out from a point away from the emitter origin now do the same in Unity, and the log says how well each emitter fits
 - Materials: brought back Unity's HDR color pickers, which were showing as number boxes. Reconvert and make a new material

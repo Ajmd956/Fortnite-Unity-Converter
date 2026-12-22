@@ -72,12 +72,16 @@ static class UefnMesh
     static Dictionary<string, List<Dictionary<string, Attr>>> ParseTables(byte[] data)
     {
         var r = new Cursor(data);
+        var at = "the header";
+        try
+        {
         var tables = new Dictionary<string, List<Dictionary<string, Attr>>>();
         var count = r.I32();
         if (count < 1 || count > 64) throw new InvalidDataException("not a mesh description");
         for (var t = 0; t < count; t++)
         {
             var name = r.Str();
+            at = "table " + name;
             var channels = r.I32();
             if (channels < 0 || channels > 64) throw new InvalidDataException("bad channel count");
             var list = new List<Dictionary<string, Attr>>();
@@ -93,6 +97,7 @@ static class UefnMesh
                 for (var a = 0; a < attrCount; a++)
                 {
                     var an = r.Str().Trim();
+                    at = "table " + name + ", attribute " + an;
                     var a1 = new Attr { Type = r.I32() };
                     r.I32(); r.I32();
                     var arrays = r.I32();
@@ -133,6 +138,11 @@ static class UefnMesh
         }
         // some meshes carry extra bytes after the last table; the tables themselves are complete
         return tables;
+        }
+        catch (InvalidDataException e)
+        {
+            throw new InvalidDataException(e.Message + " in " + at + " at byte " + r.Pos + " of " + r.Length);
+        }
     }
 
     static float[] Floats(byte[] b)
