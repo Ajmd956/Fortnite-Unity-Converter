@@ -3329,7 +3329,10 @@ def build(src, entry, name, graph_path, blend=None, two_sided=None):
                 o.append('        %s ("%s", Float) = %s' % (k, label, pf(v["default"])))
             else:
                 if v.get("color"):
-                    o.append('        [PorterColor] %s ("%s", Vector) = (%s)' % (k, label, ", ".join(pf(c) for c in v["default"])))
+                    # Real Color property: Unity draws the picker itself, no script needed. Unity treats Color values as sRGB and converts them to
+                    # linear for the shader in a Linear project, so the default is stored as the gamma value that converts back to Unreal's linear one.
+                    d = v["default"]
+                    o.append('        [HDR] %s ("%s", Color) = (%s)' % (k, label, ", ".join(pf(c) for c in (linear_to_gamma(d[0]), linear_to_gamma(d[1]), linear_to_gamma(d[2]), d[3]))))
                 else:
                     o.append('        %s ("%s", Vector) = (%s)' % (k, label, ", ".join(pf(c) for c in v["default"])))
         o.append("        [Space(6)]")
@@ -4070,7 +4073,7 @@ def build_fallback(entry, name):
         o.append('        _BaseColor ("Base Color", Color) = (%s)' % ", ".join(pf(c) for c in (linear_to_gamma(d[0]), linear_to_gamma(d[1]), linear_to_gamma(d[2]), d[3])))
     if emis_vec is not None:
         d = emis_vec
-        o.append('        [PorterColor] _EmissiveColor ("Emissive Color", Vector) = (%s)' % ", ".join(pf(c) for c in d))
+        o.append('        [HDR] _EmissiveColor ("Emissive Color", Color) = (%s)' % ", ".join(pf(c) for c in (linear_to_gamma(d[0]), linear_to_gamma(d[1]), linear_to_gamma(d[2]), d[3])))
     if emis_int is not None and ("emissive" in picked or emis_vec is not None):
         o.append('        _EmissiveIntensity ("Emissive Intensity", Float) = %s' % pf(emis_int))
     if "mask" not in picked and not unlit:
