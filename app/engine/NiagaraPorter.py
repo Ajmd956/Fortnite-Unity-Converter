@@ -420,6 +420,20 @@ def split_births(births):
     return bursts, r4(period), r4(rate)
 
 
+def at_age(values, ages, c):
+    """The value of each row at age c, from the samples near it. The first and last key have samples on one side
+    only, so their plain mean is the value half a step inside the life; a line through them is read at the end."""
+    if 0.0 < c < 1.0:
+        return values.mean(axis=1)
+    off = ages - ages.mean()
+    spread = float((off * off).sum())
+    if spread < 1e-12:
+        return values.mean(axis=1)
+    slope = (values * off).sum(axis=1) / spread
+    end = values.mean(axis=1) + slope * (c - ages.mean())
+    return np.clip(end, values.min(axis=1), values.max(axis=1))
+
+
 def curves(r):
     """Colour and size over normalised age, as CURVE_POINTS points: each the mean over the
     particle-ticks near that age. Size comes back as a fraction of its largest."""
@@ -442,10 +456,10 @@ def curves(r):
         if not near.any():
             continue
         if color is not None:
-            m = color[:, near].mean(axis=1)
+            m = at_age(color[:, near], age[near], c)
             color_out.append({"t": r4(c), "r": r4(m[0]), "g": r4(m[1]), "b": r4(m[2]), "a": r4(m[3])})
         if size is not None:
-            size_pts.append((c, size[:, near].mean(axis=1)))
+            size_pts.append((c, at_age(size[:, near], age[near], c)))
     size_out, start = [], None
     if size_pts:
         stack = np.array([s for _, s in size_pts])
@@ -495,7 +509,7 @@ def size_spread(r):
     for c in centers:
         near = np.abs(ages - c) <= half + 1e-9
         if near.any():
-            pts.append((c, rat[near].mean(axis=0)))
+            pts.append((c, at_age(rat[near].T, ages[near], c)))
     if not pts:
         return None
     stack = np.array([m for _, m in pts])

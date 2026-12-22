@@ -135,6 +135,8 @@ def linear_to_gamma(x):
 COLOR_WORDS = re.compile(r"colou?r|tint|emissive|emission|glow|albedo|diffuse", re.I)
 MOTION_WORDS = re.compile(r"speed|pann|scroll|velocity|rotat|spin|drift|flow", re.I)
 NONCOLOR_WORDS = re.compile(r"tile|tiling|uv|offset|pan|dir|position|pos$|_pos_|rotation|scale|size|center|centre|origin|axis|normal|range|amount|time|distort|bounds|extent|radius|channel|select|switch|param|setting|data|index|count|weight|strength|intensity|power|exponent|threshold|clip|frequency|amplitude|min$|max$|_min_|_max_", re.I)
+TRUE_COLOR_WORDS = re.compile(r"colou?r|tint", re.I)
+SETTING_WORDS = re.compile(r"refine|control|width|sine|method|wpo", re.I)
 EXPOSE_COLOR_CONSTANTS = True
 COLOR_CONSTANT_MAX = 16.0
 
@@ -159,7 +161,9 @@ def is_color_constant(rgb):
 def is_color_param(name, rgba):
     n = str(name)
     if MOTION_WORDS.search(n) or NONCOLOR_WORDS.search(n):
-        return bool(COLOR_WORDS.search(n)) and not MOTION_WORDS.search(n)
+        return bool(TRUE_COLOR_WORDS.search(n)) and not MOTION_WORDS.search(n)
+    if not TRUE_COLOR_WORDS.search(n) and SETTING_WORDS.search(n):
+        return False
     if COLOR_WORDS.search(n):
         return True
     try:
@@ -738,6 +742,8 @@ class Translator:
             if isinstance(x, (tuple, list)):
                 x = x[0]
             return V(fl(x), 1, const=True)
+        if not isinstance(x, (tuple, list)):
+            x = (x,) * w
         x = tuple(x) + (0.0,) * (w - len(x))
         return V("float%d(%s)" % (w, ", ".join(fl(c) for c in x[:w])), w, const=True)
 
@@ -831,6 +837,7 @@ class Translator:
 
     def fit(self, v, w):
         if v.tex is not None or v.at is not None:
+            self.warn("stand-in 0: a texture object or material attributes reached a node that needs a number")
             return self.const(0.0, w)
         if v.w == w:
             return v
