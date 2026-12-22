@@ -3247,6 +3247,9 @@ def build(src, entry, name, graph_path, blend=None, two_sided=None):
     wpo = get("WorldPositionOffset")
     vs_body = list(tr.bodies["vs"])
     has_wpo = not (wpo.const and wpo.e.replace(" ", "").replace("0.0,", "").replace("0.0", "").replace("float3()", "") in ("", "float3()"))
+    # An offset that follows the camera is a distance in world units (CameraOffset), so the object's scale must not
+    # multiply it: a sphere scaled 12x was pulled 12 times too far, which changed its pattern with the viewing side
+    camera_wpo = has_wpo and "_WorldSpaceCameraPos" in "\n".join(vs_body) + wpo.e
     tr.wpo_report = wpo_trace(tr, g, wpo, vs_body, use_attrs, pin_attr("WorldPositionOffset"), attrs if use_attrs else None, warn_from)
     tr.mode = "ps"
     tr.bodies["ps"] = ps_body
@@ -3401,7 +3404,7 @@ def build(src, entry, name, graph_path, blend=None, two_sided=None):
     if "depth" in tr.uses:
         vr_toggles.append('        [Toggle] _PorterDepthFade ("Depth Fade", Float) = 0')
     if has_wpo:
-        vr_toggles.append('        [Toggle] _PorterWpoScale ("Scale Vertex", Float) = 1')
+        vr_toggles.append('        [Toggle] _PorterWpoScale ("Scale Vertex", Float) = %d' % (0 if camera_wpo else 1))
     if vr_toggles:
         o.append("        [Space(6)]")
         o.extend(vr_toggles)
