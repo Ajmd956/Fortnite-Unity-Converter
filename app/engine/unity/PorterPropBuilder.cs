@@ -1650,7 +1650,6 @@ public static partial class PorterPropBuilder
         var sizeHi = new Vector3(Mathf.Max(Mathf.Abs(msLo.x), Mathf.Abs(msHi.x)), Mathf.Max(Mathf.Abs(msLo.y), Mathf.Abs(msHi.y)), Mathf.Max(Mathf.Abs(msLo.z), Mathf.Abs(msHi.z)));
         bool mirroredMeshes = false;
         bool needX = PorterBlueprintSetup.MeshArrivesMirroredX != axisFlip[0], needY = axisFlip[1], needZ = axisFlip[2];
-        bool negX = false, negY = false, negZ = false;
         if (faced)
         {
             bool skipX = needX && (facing == "CameraPosition" || facing == "CameraPlane") && mesh != null && mesh.bounds.size.y <= 0.05f * Mathf.Max(mesh.bounds.size.x, mesh.bounds.size.z);
@@ -1667,13 +1666,14 @@ public static partial class PorterPropBuilder
             }
             else
             {
-                negX = needX; negY = needY; negZ = needZ;
-                log.Add("CHECK " + name + ": could not build a mirrored copy of mesh '" + meshName + "', using negative particle sizes (the mesh may draw inside out)");
+                pr.flip = new Vector3(needX ? 1f : 0f, needY ? 1f : 0f, needZ ? 1f : 0f);
+                log.Add("CHECK " + name + ": could not build a mirrored copy of mesh '" + meshName + "', using the renderer's Flip instead (the mesh may draw inside out)");
             }
         }
         else if (!faced)
         {
-            negX = needX; negY = needY; negZ = needZ;
+            // no mesh to mirror (it did not export): a negative start size would be clamped to 0 and flatten whatever mesh is assigned later
+            pr.flip = new Vector3(needX ? 1f : 0f, needY ? 1f : 0f, needZ ? 1f : 0f);
         }
         pr.renderMode = ParticleSystemRenderMode.Mesh;
         pr.mesh = mesh;
@@ -1781,11 +1781,11 @@ public static partial class PorterPropBuilder
         }
         bool sameLo = Mathf.Abs(sizeLo.x - sizeLo.y) <= 0.005f * Mathf.Max(sizeLo.x, 1e-4f) && Mathf.Abs(sizeLo.x - sizeLo.z) <= 0.005f * Mathf.Max(sizeLo.x, 1e-4f);
         bool sameHi = Mathf.Abs(sizeHi.x - sizeHi.y) <= 0.005f * Mathf.Max(sizeHi.x, 1e-4f) && Mathf.Abs(sizeHi.x - sizeHi.z) <= 0.005f * Mathf.Max(sizeHi.x, 1e-4f);
-        if (!negX && !negY && !negZ && sizeHi.x - sizeLo.x > 1e-4f * Mathf.Max(sizeHi.x, 1f) && sameLo && sameHi)
+        if (sizeHi.x - sizeLo.x > 1e-4f * Mathf.Max(sizeHi.x, 1f) && sameLo && sameHi)
         {
             // Unreal gives the particle one random scale on all three axes; Unity's separate-axis size would draw a different random number per axis and squash or stretch the mesh
             main.startSize3D = false;
-            var uniform = SizeRange(false, sizeLo.x, sizeHi.x);
+            var uniform = SizeRange(sizeLo.x, sizeHi.x);
             main.startSizeX = uniform;
             main.startSizeY = uniform;
             main.startSizeZ = uniform;
@@ -1794,9 +1794,9 @@ public static partial class PorterPropBuilder
         else
         {
             main.startSize3D = true;
-            main.startSizeX = SizeRange(negX, sizeLo.x, sizeHi.x);
-            main.startSizeY = SizeRange(negY, sizeLo.y, sizeHi.y);
-            main.startSizeZ = SizeRange(negZ, sizeLo.z, sizeHi.z);
+            main.startSizeX = SizeRange(sizeLo.x, sizeHi.x);
+            main.startSizeY = SizeRange(sizeLo.y, sizeHi.y);
+            main.startSizeZ = SizeRange(sizeLo.z, sizeHi.z);
         }
         if (mod.ContainsKey("scaleMeshSize") && mod["scaleMeshSize"] != null)
         {
@@ -1894,11 +1894,10 @@ public static partial class PorterPropBuilder
         }
     }
 
-    static ParticleSystem.MinMaxCurve SizeRange(bool negative, float lo, float hi)
+    static ParticleSystem.MinMaxCurve SizeRange(float lo, float hi)
     {
-        float sign = negative ? -1f : 1f;
-        if (Mathf.Abs(hi - lo) < 1e-5f) return new ParticleSystem.MinMaxCurve(sign * hi);
-        return new ParticleSystem.MinMaxCurve(sign * lo, sign * hi);
+        if (Mathf.Abs(hi - lo) < 1e-5f) return new ParticleSystem.MinMaxCurve(hi);
+        return new ParticleSystem.MinMaxCurve(lo, hi);
     }
 
     static void AxisSigns(Vector3 ms, List<object> values, bool[] flip, string name)

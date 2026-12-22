@@ -29,7 +29,13 @@ static class UefnMeshFile
             foreach (var block in FortnitePorting.MaterialPorter.EditorPayload.Payloads(provider, path))
             {
                 if (block.Length < 64) continue;
-                try { return UefnMesh.Parse(block); }
+                try
+                {
+                    var mesh = UefnMesh.Parse(block);
+                    if (mesh.ReadByName is { } stopped)
+                        LooseFolder.Out("[uefn-mesh] " + System.IO.Path.GetFileName(path) + ": loaded by attribute name, the full layout reader stopped: " + stopped);
+                    return mesh;
+                }
                 catch (Exception) { /* not the mesh description, try the next block */ }
             }
         }

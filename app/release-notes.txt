@@ -1,4 +1,7 @@
 ## Version 3
+- UEFN models: an uncooked mesh the full reader stops on is now loaded from just the parts a mesh needs (points, normals, UVs, colours, triangles, material slots)
+- Particles: mesh particles whose mesh did not export no longer get a width of 0, so they are not flat once the mesh is there. Convert again
+- Particles: converting several effects at once no longer mixes their Unity measurements, so Fix Assets and Diagnose compare each effect with its own
 - UEFN models: when an uncooked mesh cannot be read, the log now says which part of the file the reader stopped at
 - Materials: fixed effects that vanished or cut off at some camera angles. Shaders that read the surface normal (Fresnel, angle fades) were not getting the real one. Reconvert to get the fix
 - Particles: particles that all fly straight out from a point away from the emitter origin now do the same in Unity, and the log says how well each emitter fits

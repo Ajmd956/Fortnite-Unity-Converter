@@ -20,6 +20,7 @@ sealed class UefnMeshData
     public uint[] Indices = Array.Empty<uint>();     // three corners per triangle
     public int[] TriangleGroup = Array.Empty<int>(); // material slot of each triangle
     public string[] Slots = Array.Empty<string>();   // material slot names
+    public string? ReadByName;                        // set when the full layout could not be read and only the needed attributes were: says where it stopped
     public int CornerCount => Positions.Length / 3;
     public int TriangleCount => Indices.Length / 3;
 }
@@ -145,6 +146,77 @@ static class UefnMesh
         }
     }
 
+    // Finds one attribute by its stored name and reads only its value arrays, so an attribute the mesh does not need
+    // (one laid out in a way this reader does not know) cannot stop the geometry from loading. Null when not found.
+    static Attr? Find(byte[] data, string name, int type, int elementSize, int count = -1)
+    {
+        var key = Encoding.Latin1.GetBytes(name);
+        for (var from = 4; from + key.Length < data.Length;)
+        {
+            var at = data.AsSpan(from).IndexOf(key);
+            if (at < 0) break;
+            at += from;
+            from = at + 1;
+            try
+            {
+                var r = new Cursor(data) { Pos = at - 4 };
+                var stored = r.Str();
+                if (stored.Trim() != name || r.I32() != type) continue;
+                r.I32(); r.I32();
+                var arrays = r.I32();
+                if (arrays < 1 || arrays > 64) continue;
+                var attr = new Attr { Type = type, ElementSize = elementSize };
+                for (var k = 0; k < arrays; k++)
+                {
+                    r.I32();
+                    if (type == 6)
+                    {
+                        var num = r.I32();
+                        var sc = r.I32();
+                        if (sc < 0 || sc > num || num > 1_000_000) throw new InvalidDataException("bad string count");
+                        var items = new string[sc];
+                        for (var s = 0; s < sc; s++) items[s] = r.Str();
+                        attr.Strings.Add(items);
+                    }
+                    else
+                    {
+                        var size = r.I32();
+                        var n = r.I32();
+                        if (size != elementSize || n < 0) throw new InvalidDataException("bad array size");
+                        attr.Arrays.Add(r.Raw((long)size * n));
+                    }
+                }
+                if (count >= 0 && (attr.Arrays.Count == 0 || attr.Arrays[0].Length != (long)count * elementSize)) continue;
+                return attr;
+            }
+            catch (InvalidDataException) { /* the same bytes inside other data, keep looking */ }
+        }
+        return null;
+    }
+
+    static Dictionary<string, List<Dictionary<string, Attr>>> FindTables(byte[] data)
+    {
+        var tables = new Dictionary<string, List<Dictionary<string, Attr>>>();
+        void Put(string table, string name, Attr? attr)
+        {
+            if (attr is null) return;
+            if (!tables.TryGetValue(table, out var channels)) tables[table] = channels = new() { new Dictionary<string, Attr>() };
+            channels[0][name] = attr;
+        }
+        // tables are stored in the order Vertices, VertexInstances, ..., Triangles, so the first match of a name is the right table's
+        var normal = Find(data, "Normal", 1, 12);
+        var corners = normal is { Arrays.Count: > 0 } ? normal.Arrays[0].Length / 12 : -1;
+        Put("Vertices", "Position", Find(data, "Position", 1, 12));
+        Put("VertexInstances", "Normal", normal);
+        Put("VertexInstances", "VertexIndex", Find(data, "VertexIndex", 4, 4, corners));
+        Put("VertexInstances", "TextureCoordinate", Find(data, "TextureCoordinate", 2, 8, corners));
+        Put("VertexInstances", "Color", Find(data, "Color", 0, 16, corners));
+        Put("Triangles", "VertexInstanceIndex", Find(data, "VertexInstanceIndex", 4, 4));
+        Put("Triangles", "PolygonGroupIndex", Find(data, "PolygonGroupIndex", 4, 4));
+        Put("PolygonGroups", "ImportedMaterialSlotName", Find(data, "ImportedMaterialSlotName", 6, 0));
+        return tables;
+    }
+
     static float[] Floats(byte[] b)
     {
         var f = new float[b.Length / 4];
@@ -168,7 +240,12 @@ static class UefnMesh
     /// <summary>Reads one unpacked data block. Throws when the block is not a mesh description.</summary>
     public static UefnMeshData Parse(byte[] data)
     {
-        var tables = ParseTables(data);
+        Dictionary<string, List<Dictionary<string, Attr>>> tables;
+        string? stopped = null;
+        try { tables = ParseTables(data); }
+        catch (InvalidDataException e) { stopped = e.Message; tables = FindTables(data); }
+        if (stopped is not null && !(tables.ContainsKey("Vertices") && tables.ContainsKey("VertexInstances") && tables.ContainsKey("Triangles")))
+            throw new InvalidDataException(stopped);
         var pos = Floats(Need(tables, "Vertices", "Position").Arrays[0]);
         var vertexOfCorner = Ints(Need(tables, "VertexInstances", "VertexIndex").Arrays[0]);
         var normals = Floats(Need(tables, "VertexInstances", "Normal").Arrays[0]);
@@ -189,6 +266,7 @@ static class UefnMesh
             Indices = new uint[triCorners.Length],
             TriangleGroup = new int[triCorners.Length / 3],
             Slots = slots,
+            ReadByName = stopped,
         };
         for (var i = 0; i < corners; i++)
         {

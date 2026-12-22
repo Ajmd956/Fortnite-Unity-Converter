@@ -2139,6 +2139,20 @@ function stripParticleScripts(outDir) {
   }
 }
 
+function readbackByFolder(lines) {
+  const byFolder = new Map()
+  let folder = null
+  for (const line of lines) {
+    const saved = line.match(/^Porter: saved .*\/([^/]+)\/[^/]+\.prefab\s*$/)
+    if (saved) folder = saved[1]
+    else if (folder && /^COMPARE Unity /.test(line)) {
+      if (!byFolder.has(folder)) byFolder.set(folder, [])
+      byFolder.get(folder).push(line)
+    }
+  }
+  return byFolder
+}
+
 async function buildBlueprintPrefabs(made, outDir, rootName) {
   const built = new Set()
   const exe = findUnityNow()
@@ -2209,9 +2223,11 @@ async function buildBlueprintPrefabs(made, outDir, rootName) {
     }
     // What Unity measured on the built particle prefab is saved beside the report so Fix Assets can compare it with Unreal
     if (particle) {
-      const readbackLines = lines.filter(l => /^COMPARE Unity /.test(l))
-      if (readbackLines.length) for (const row of made) {
-        try { fs.writeFileSync(path.join(row.dir, row.name + '.unityreadback.txt'), readbackLines.join('\n') + '\n') } catch (e) {}
+      // Each prefab's measurements follow its own "Porter: saved" line; emitters in different effects can share a name
+      const readback = readbackByFolder(lines)
+      for (const row of made) {
+        const readbackLines = readback.get(path.basename(row.dir))
+        if (readbackLines) try { fs.writeFileSync(path.join(row.dir, row.name + '.unityreadback.txt'), readbackLines.join('\n') + '\n') } catch (e) {}
       }
     }
     if (!fs.existsSync(verdictFile)) {
