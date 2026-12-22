@@ -3455,7 +3455,8 @@ def build(src, entry, name, graph_path, blend=None, two_sided=None):
     # the 3 tangent-to-world rows from INTERNAL_DATA) from 9 to 11 and fails "Too many texture interpolators" on target 3.0 (max 10).
     pragma += " nofog noforwardadd nolightmap nodynlightmap nodirlightmap novertexlights noambient" if unlit else ""
     o.append("        " + pragma)
-    o.append("        #pragma target %s" % ("4.0" if "atmosphere" in tr.uses else ("3.5" if ("pcolor" in tr.uses or "dpstreams" in tr.uses) else "3.0")))
+    world_read = any("WorldNormalVector(" in l for l in tr.bodies["ps"])
+    o.append("        #pragma target %s" % ("4.0" if "atmosphere" in tr.uses else ("3.5" if ("pcolor" in tr.uses or "dpstreams" in tr.uses or world_read) else "3.0")))
     o.append("        #include \"UnityCG.cginc\"")
     o.append("        #include \"Lighting.cginc\"")
     if "atmosphere" in tr.uses:
@@ -3637,7 +3638,7 @@ def build(src, entry, name, graph_path, blend=None, two_sided=None):
                 o.append("            float3 nTz = WorldNormalVector(IN, float3(0.0, 0.0, 1.0));")
                 o.append("            float3 nUE = float3(dot(nWorld, nTx), -dot(nWorld, nTy), dot(nWorld, nTz));")
             o.append("            o.Normal = normalize(float3(nUE.x, lerp(nUE.y, -nUE.y, _FlipNormalY), max(nUE.z, 0.0001)));")
-    if "tangent" in tr.uses and not any("o.Normal" in l for l in o):
+    if ("tangent" in tr.uses or any("WorldNormalVector(IN," in l for l in o)) and not any("o.Normal" in l for l in o):
         o.append("            o.Normal = float3(0.0, 0.0, 1.0);")
     if two and not unlit:
         o.append("            o.Normal.z *= IN.facing > 0.0 ? 1.0 : -1.0;")

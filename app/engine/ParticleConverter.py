@@ -855,7 +855,7 @@ def scripted_emitter_spec(loader, system, em, seconds):
         mods["radialBirth"] = em["radialBirth"]
         mods.pop("velocity", None)
         mods.pop("velocityFit", None)
-        note("INFERRED", name + ": every particle starts moving straight out from the centre, built as a Unity sphere shape so the direction matches its position")
+        note("INFERRED", name + ": every particle starts moving straight out from one point, built as a Unity sphere shape so the direction matches its position")
     emitter = next((e for e in system.emitters if e.name == name), None)
     renderers = []
     exports = list(NiagaraPorter.renderer_exports(system, emitter) if emitter is not None else [])

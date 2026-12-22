@@ -336,7 +336,7 @@ class Emitter:
         script = system.export(version.get("GPUComputeScript"))
         gpu = (script or {}).get("props", {}).get("MPGpu")
         if not gpu or not gpu.get("shaders"):
-            raise Unsupported("isn't with the export (an older app)")
+            raise Unsupported("isn't with the export (no compiled GPU shader was found for this emitter)")
         sets = system.props.get("MPEmitterDataSets") or []
         if index >= len(sets) or not sets[index]:
             raise Unsupported("isn't with the export (an older app)")

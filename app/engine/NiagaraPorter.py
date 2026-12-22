@@ -889,20 +889,40 @@ def fit_position_shape(r):
     return out
 
 
-def radial_birth(r):
-    """Set when every particle was born moving straight away from the emitter's origin: the radius and speed ranges (cm)."""
+def radial_birth(r, name=""):
+    """Set when every particle was born moving straight away from one point (the emitter's origin or any other): that point
+    and the radius and speed ranges (cm)."""
     pos, vel = r.initial.get("Position"), r.initial.get("Velocity")
     if not pos or not vel:
         return None
     p, v = np.concatenate(pos, axis=1)[:3].T, np.concatenate(vel, axis=1)[:3].T
     if len(p) != len(v) or len(p) < 4:
         return None
-    radius, speed = np.linalg.norm(p, axis=1), np.linalg.norm(v, axis=1)
-    if radius.min() < 1.0 or speed.min() <= 1e-4:
+    speed = np.linalg.norm(v, axis=1)
+    if speed.min() <= 1e-4:
         return None
-    if float(((p * v).sum(axis=1) / (radius * speed)).min()) < 0.98:
+
+    def outward(origin):
+        rel = p - origin
+        radius = np.linalg.norm(rel, axis=1)
+        if radius.min() < 1.0:
+            return radius, -1.0
+        return radius, float(((rel * v).sum(axis=1) / (radius * speed)).min())
+
+    center = np.zeros(3)
+    radius, fit = outward(center)
+    if fit < 0.98 and len(p) >= 6:
+        unit = v / speed[:, None]
+        across = np.eye(3)[None, :, :] - unit[:, :, None] * unit[:, None, :]
+        fitted = np.linalg.lstsq(across.sum(axis=0), np.einsum("nij,nj->i", across, p), rcond=None)[0]
+        fitted_radius, fitted_fit = outward(fitted)
+        print("DIAG %s: outward fit %.3f from the emitter origin, %.3f from (%.0f, %.0f, %.0f) cm, over %d births"
+              % (name, fit, fitted_fit, fitted[0], fitted[1], fitted[2], len(p)))
+        if np.linalg.norm(fitted) <= np.linalg.norm(p, axis=1).max():
+            center, radius, fit = fitted, fitted_radius, fitted_fit
+    if fit < 0.98:
         return None
-    return {"radius": [r4(radius.min()), r4(radius.max())], "speed": [r4(speed.min()), r4(speed.max())]}
+    return {"center": [r4(c) for c in center], "radius": [r4(radius.min()), r4(radius.max())], "speed": [r4(speed.min()), r4(speed.max())]}
 
 
 def summarize(system, e, r, required, approximate):
@@ -933,7 +953,7 @@ def summarize(system, e, r, required, approximate):
         "positionShape": fit_position_shape(r),
         "streams": stream_curves(r),
         "motion": motion_fit(r) if MOTION_FIT else None,
-        "radialBirth": radial_birth(r) if e.local else None,
+        "radialBirth": radial_birth(r, e.name) if e.local else None,
         "ribbonPaths": ribbon_paths(r, r.window) if r.ribbon and r.window else None,
         "incompleteStreams": list(getattr(r, "incomplete", [])),
         "noAge": bool(r.total and not r.ages),

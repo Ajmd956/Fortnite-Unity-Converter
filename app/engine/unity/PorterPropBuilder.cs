@@ -1460,7 +1460,13 @@ public static partial class PorterPropBuilder
         var shape = ps.shape;
         shape.enabled = true;
         shape.shapeType = ParticleSystemShapeType.Sphere;
-        shape.position = Vector3.zero;
+        var origin = Vector3.zero;
+        if (d.ContainsKey("center") && d["center"] != null)
+        {
+            var c = L(d["center"]);
+            origin = new Vector3((float)N(c[0], 0), (float)N(c[2], 0), (float)N(c[1], 0)) * CmToM;
+        }
+        shape.position = origin;
         shape.rotation = Vector3.zero;
         shape.scale = Vector3.one;
         shape.radius = outer;

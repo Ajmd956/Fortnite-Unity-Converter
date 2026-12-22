@@ -1,4 +1,6 @@
 ## Version 3
+- Materials: fixed effects that vanished or cut off at some camera angles. Shaders that read the surface normal (Fresnel, angle fades) were not getting the real one. Reconvert to get the fix
+- Particles: particles that all fly straight out from a point away from the emitter origin now do the same in Unity, and the log says how well each emitter fits
 - Materials: brought back Unity's HDR color pickers, which were showing as number boxes. Reconvert and make a new material
 - Particles: the stand-in for an uncooked GPU emitter now uses the lifetime, sprite size and spawn rate stored in the asset where there are any
 - Particles: a GPU emitter from an uncooked asset now gets an approximate stand-in instead of being left out
