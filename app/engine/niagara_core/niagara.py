@@ -1090,7 +1090,7 @@ class System:
                 if gpu and "no compiled script" in why:
                     why += self.stored(version, handle)
                 self.skipped.append((handle["Name"], why))
-                if gpu and "no compiled script" in why:
+                if gpu and ("no compiled script" in why or "isn't cooked" in why):
                     self.placeholders.append((handle, version))
                 continue
             if gpu:

@@ -3393,7 +3393,8 @@ def build(src, entry, name, graph_path, blend=None, two_sided=None):
         o.append("        [Header(Brightness)]")
         o.append('        _SkyExposure ("Sun Exposure", Float) = 1.0')
         o.append("        [Space(6)]")
-    if not unlit:
+    flip_normal = not unlit or "_FlipNormalY" in "".join(tr.bodies["ps"])
+    if flip_normal:
         o.append("        [Header(Lighting)]")
         o.append('        [Toggle] _FlipNormalY ("Flip Normal Y (DirectX normal maps)", Float) = 0')
     o.append("        [Header(Rendering)]")
@@ -3518,7 +3519,7 @@ def build(src, entry, name, graph_path, blend=None, two_sided=None):
             o.append("        {")
             o.append("            return lerp(v, PorterDPCurve%d(PorterCurveTime(d)), step(7.5, _PorterDPSlot%d));" % (i, i))
             o.append("        }")
-    if not unlit:
+    if flip_normal:
         o.append("        float _FlipNormalY;")
     if cloud_tone:
         o.append("        float _CloudExposure;")
