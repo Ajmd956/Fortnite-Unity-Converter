@@ -1002,6 +1002,7 @@ class System:
         # where a script that asks finds the camera: position, forward, up, right (UE's axes, cm)
         self.camera = ((-500.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 0.0, 1.0), (0.0, 1.0, 0.0))
         self.fov = 80.0     # its field of view, degrees (the game's default)
+        self.lod_distance = 0.0     # Engine.Owner.LODDistance, cm: how far the viewer is, for scripts that fade by it
         self.asset = next(e for e in exports if e["type"] == "NiagaraSystem")
         # the user-defined structs its data sets hold (the app lays each out: floats, ints)
         for e in exports:
@@ -1294,7 +1295,7 @@ class System:
         struct.pack_into("<5fi", self.globals, 0, dt, dt, 1.0 / dt, self.age, self.age, QUALITY)
         # time since rendered, LOD distance and its fraction, age, execution state, ticks, emitters, alive emitters, significance, seed
         alive = sum(1 for e in self.emitters if e.state != COMPLETE)
-        struct.pack_into("<4fI5i", self.block, 0, 0.0, 0.0, 0.0, self.age, self.asked, self.ticks, len(self.handles), alive, 0, self.seed)
+        struct.pack_into("<4fI5i", self.block, 0, 0.0, self.lod_distance, 0.0, self.age, self.asked, self.ticks, len(self.handles), alive, 0, self.seed)
         for e in self.emitters:
             e.fill()
         if self.previous is None:

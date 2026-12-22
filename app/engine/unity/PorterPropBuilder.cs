@@ -455,6 +455,7 @@ public static partial class PorterPropBuilder
         if (isMesh) BuildMeshSpin(ps, mod, name);
         if (isMesh) FaceFlatMesh(ps, pr, name);
         if (!tendrilParticle) BuildRadialBirth(ps, mod, name);
+        BuildOrbit(ps, mod, lmin, lmax, name);
         if (rends.Count > 0 && D(rends[0]).ContainsKey("castShadows") && B(D(rends[0])["castShadows"], false))
             pr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
         if (e.ContainsKey("unhandledModules") && L(e["unhandledModules"]).Count > 0)
@@ -471,6 +472,7 @@ public static partial class PorterPropBuilder
 
         bool streamed = !isRibbon && !isLight && BuildColorStreams(ps, pr, mod, name, rends.Count > 0 ? D(rends[0]) : null);
         ApplyRendererSettings(pr, rends.Count > 0 ? D(rends[0]) : null, name);
+        ApplyViewFade(pr, mod, name, streamed);
         if (!streamed && !tendrilParticle && mod.ContainsKey("scaleColor") && mod["scaleColor"] != null)
         {
             var values = L(D(mod["scaleColor"])["values"]);
@@ -1475,6 +1477,91 @@ public static partial class PorterPropBuilder
         velocity.enabled = false;
         var main = ps.main;
         main.startSpeed = new ParticleSystem.MinMaxCurve((float)N(speed[0], 0) * CmToM, (float)N(speed[1], 0) * CmToM);
+    }
+
+    // Particles that circle the emitter: born on a ring-shaped volume and turned by Orbital velocity
+    static void BuildOrbit(ParticleSystem ps, Dictionary<string, object> mod, float lmin, float lmax, string name)
+    {
+        if (!mod.ContainsKey("orbit") || mod["orbit"] == null) return;
+        var d = D(mod["orbit"]);
+        var radius = L(d["radius"]);
+        var height = L(d["height"]);
+        var rate = L(d["rate"]);
+        var riseMin = L(d["riseMin"]);
+        var riseMax = L(d["riseMax"]);
+        float inner = (float)N(radius[0], 0) * CmToM, outer = (float)N(radius[1], 0) * CmToM;
+        float low = (float)N(height[0], 0) * CmToM, high = (float)N(height[1], 0) * CmToM;
+        var shape = ps.shape;
+        shape.enabled = true;
+        shape.shapeType = ParticleSystemShapeType.ConeVolume;
+        shape.angle = 0f;
+        shape.radius = Mathf.Max(0.0001f, outer);
+        shape.radiusThickness = outer > 0f ? Mathf.Clamp01((outer - inner) / outer) : 1f;
+        shape.length = Mathf.Max(0.0001f, high - low);
+        shape.position = new Vector3(0f, low, 0f);
+        shape.rotation = new Vector3(-90f, 0f, 0f);     // the cone's axis (+Z) points up
+        shape.scale = Vector3.one;
+        var main = ps.main;
+        main.startSpeed = 0f;
+
+        float life = Mathf.Max(0.05f, (lmin + lmax) * 0.5f);
+        // Unity wants every curve of this module in the same mode
+        var still = Pair(0f, 0f);
+        var vel = ps.velocityOverLifetime;
+        vel.enabled = true;
+        vel.space = ParticleSystemSimulationSpace.Local;
+        vel.x = still;
+        vel.y = new ParticleSystem.MinMaxCurve(1f, RateCurve(riseMin, life), RateCurve(riseMax, life));
+        vel.z = still;
+        // Unreal's angle grows from +X to +Y (Unity +Z), which is a negative turn about Unity's up axis
+        float a = -(float)N(rate[0], 0) * Mathf.Deg2Rad, b = -(float)N(rate[1], 0) * Mathf.Deg2Rad;
+        vel.orbitalX = still;
+        vel.orbitalY = Pair(Mathf.Min(a, b), Mathf.Max(a, b));
+        vel.orbitalZ = still;
+        vel.orbitalOffsetX = still;
+        vel.orbitalOffsetY = still;
+        vel.orbitalOffsetZ = still;
+        vel.radial = still;
+        vel.speedModifier = 1f;
+    }
+
+    static ParticleSystem.MinMaxCurve Pair(float min, float max)
+    {
+        return new ParticleSystem.MinMaxCurve(1f, AnimationCurve.Constant(0f, 1f, min), AnimationCurve.Constant(0f, 1f, max));
+    }
+
+    // heights (cm) at even steps of age, as the speed (m/s) that moves a particle through them
+    static AnimationCurve RateCurve(List<object> heights, float life)
+    {
+        int n = heights.Count;
+        var keys = new Keyframe[n];
+        for (int i = 0; i < n; i++)
+        {
+            int a = Mathf.Max(0, i - 1), b = Mathf.Min(n - 1, i + 1);
+            float span = (b - a) / (float)(n - 1) * life;
+            keys[i] = new Keyframe(i / (float)(n - 1), (float)(N(heights[b], 0) - N(heights[a], 0)) * CmToM / Mathf.Max(0.0001f, span));
+        }
+        return new AnimationCurve(keys);
+    }
+
+    // Particles Unreal grows with viewing distance: the shader fades them in over the same distances
+    static void ApplyViewFade(ParticleSystemRenderer pr, Dictionary<string, object> mod, string name, bool ownCopies)
+    {
+        if (!mod.ContainsKey("viewFade") || mod["viewFade"] == null) return;
+        var d = L(mod["viewFade"]);
+        var fade = new Vector4((float)N(d[0], 0) * CmToM, (float)N(d[1], 0) * CmToM, 1f, 0f);
+        var mats = pr.sharedMaterials;
+        bool applied = false;
+        for (int i = 0; i < mats.Length; i++)
+        {
+            if (mats[i] == null || !mats[i].HasProperty("_PorterViewFade")) continue;
+            if (!ownCopies) mats[i] = StreamCopy(mats[i], name);
+            mats[i].SetVector("_PorterViewFade", fade);
+            EditorUtility.SetDirty(mats[i]);
+            applied = true;
+        }
+        if (applied) pr.sharedMaterials = mats;
+        else log.Add("NOT APPLIED " + name + ": its material cannot fade with viewing distance");
     }
 
     static float DragOf(Dictionary<string, object> mod)

@@ -860,6 +860,18 @@ def scripted_emitter_spec(loader, system, em, seconds):
         mods.pop("velocity", None)
         mods.pop("velocityFit", None)
         note("INFERRED", name + ": every particle starts moving straight out from one point, built as a Unity sphere shape so the direction matches its position")
+    orbit = em.get("orbit")
+    if orbit:
+        mods["orbit"] = orbit
+        for replaced in ("velocity", "velocityFit", "position", "positionShape", "radialBirth"):
+            mods.pop(replaced, None)
+        note("INFERRED", name + ": " + str(orbit["particles"]) + " particles circle the emitter (drawn at " + str(orbit["attribute"]) +
+             "), built with Unity's Orbital velocity: radius " + "%.0f to %.0f cm, %.1f to %.1f degrees/s" % tuple(orbit["radius"] + orbit["rate"]) +
+             "; they start on the orbit, without Unreal's brief burst outwards")
+    if em.get("viewFade"):
+        mods["viewFade"] = em["viewFade"]
+        note("APPROX", name + ": Unreal grows it with viewing distance (hidden within " + "%.0f m, full from %.0f m" % tuple(v / 100 for v in em["viewFade"]) +
+             "); Unity keeps it full size and fades its brightness over the same distances")
     emitter = next((e for e in system.emitters if e.name == name), None)
     renderers = []
     exports = list(NiagaraPorter.renderer_exports(system, emitter) if emitter is not None else [])

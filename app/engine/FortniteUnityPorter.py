@@ -3336,15 +3336,16 @@ def build(src, entry, name, graph_path, blend=None, two_sided=None):
                 o.append('        %s ("%s", Float) = %s' % (k, label, pf(v["default"])))
             else:
                 if v.get("color"):
-                    # Real Color property: Unity draws the picker itself, no script needed. Unity treats Color values as sRGB and converts them to
-                    # linear for the shader in a Linear project, so the default is stored as the gamma value that converts back to Unreal's linear one.
+                    # Real Color property: Unity draws the picker itself, no script needed. Unity passes [HDR] colors to the shader exactly as stored
+                    # (only non-HDR colors are converted from sRGB), so the default is Unreal's linear value unchanged.
                     d = v["default"]
-                    o.append('        [HDR] %s ("%s", Color) = (%s)' % (k, label, ", ".join(pf(c) for c in (linear_to_gamma(d[0]), linear_to_gamma(d[1]), linear_to_gamma(d[2]), d[3]))))
+                    o.append('        [HDR] %s ("%s", Color) = (%s)' % (k, label, ", ".join(pf(c) for c in d)))
                 else:
                     o.append('        %s ("%s", Vector) = (%s)' % (k, label, ", ".join(pf(c) for c in v["default"])))
         o.append("        [Space(6)]")
     if "pstreams" in tr.uses:
         o.append('        [HideInInspector] _PorterParticleStreams ("Particle Streams", Float) = 0')
+    o.append('        [HideInInspector] _PorterViewFade ("View Fade", Vector) = (0, 1, 0, 0)')
     # vertex animation on particles has to be scaled by the particle's size in the shader: Unity hands particle vertices over already
     # in world space, so the object's scale always reads 1
     wpo_particle = has_wpo and "pstreams" in tr.uses
@@ -3506,6 +3507,7 @@ def build(src, entry, name, graph_path, blend=None, two_sided=None):
             o.append("        %s %s;" % ("float" if v["kind"] == "float" else "float4", k))
     if "pstreams" in tr.uses:
         o.append("        float _PorterParticleStreams;")
+    o.append("        float4 _PorterViewFade;")
     if has_wpo:
         o.append("        float _PorterWpoScale;")
     if wpo_particle:
@@ -3657,6 +3659,9 @@ def build(src, entry, name, graph_path, blend=None, two_sided=None):
         o.append("            o.Alpha = 1.0;")
     else:
         o.append("            o.Alpha = saturate(%s);" % f1("Opacity"))
+    o.append("            float porterView = lerp(1.0, saturate((distance(_WorldSpaceCameraPos, IN.worldPos) - _PorterViewFade.x) / max(_PorterViewFade.y - _PorterViewFade.x, 0.001)), _PorterViewFade.z);")
+    o.append("            o.Emission *= porterView;")
+    o.append("            o.Alpha *= porterView;")
     o.append("        }")
     o.append("        ENDCG")
     o.append("    }")
@@ -4081,7 +4086,7 @@ def build_fallback(entry, name):
         o.append('        _BaseColor ("Base Color", Color) = (%s)' % ", ".join(pf(c) for c in (linear_to_gamma(d[0]), linear_to_gamma(d[1]), linear_to_gamma(d[2]), d[3])))
     if emis_vec is not None:
         d = emis_vec
-        o.append('        [HDR] _EmissiveColor ("Emissive Color", Color) = (%s)' % ", ".join(pf(c) for c in (linear_to_gamma(d[0]), linear_to_gamma(d[1]), linear_to_gamma(d[2]), d[3])))
+        o.append('        [HDR] _EmissiveColor ("Emissive Color", Color) = (%s)' % ", ".join(pf(c) for c in d))
     if emis_int is not None and ("emissive" in picked or emis_vec is not None):
         o.append('        _EmissiveIntensity ("Emissive Intensity", Float) = %s' % pf(emis_int))
     if "mask" not in picked and not unlit:

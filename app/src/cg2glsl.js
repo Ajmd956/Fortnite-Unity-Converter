@@ -54,7 +54,7 @@ void clip(float x){if(x<0.)discard;}
       if (type === 'Float' || type === 'Int') v = [parseFloat(r[3])]
       else v = r[3].replace(/[()]/g, '').split(',').map(s => parseFloat(s))
       if (v.some(x => !isFinite(x))) continue
-      out[r[1]] = { type, value: v }
+      out[r[1]] = { type, value: v, hdr: /\[HDR\]/.test(line) }
     }
     return out
   }
@@ -243,7 +243,7 @@ void clip(float x){if(x<0.)discard;}
       if (p) {
         value = p.value.slice(0, size)
         while (value.length < size) value.push(0)
-        color = p.type === 'Color'
+        color = p.type === 'Color' && !p.hdr
         if (color) value = [gammaToLinear(value[0]), gammaToLinear(value[1]), gammaToLinear(value[2]), value[3]]
       }
       uniforms.push({ name: d.name, size, value })

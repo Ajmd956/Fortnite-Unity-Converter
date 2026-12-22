@@ -129,6 +129,8 @@ class Recorder:
     def __init__(self, track=()):
         self.track = list(track)
         self.tracked = {}       # attribute: {particle: [(normalised age, components)]}
+        self.position_attr = "Position"     # what the renderer draws the particle at (its PositionBinding)
+        self.paths = {}         # particle id: [(normalised age, drawn position, age in seconds, Position)]
         self.ribbon = {}        # ribbon particle: its birth time and every sample it had, for the tendril meshes
         self.births = []        # (time, count)
         self.total = 0
@@ -168,7 +170,7 @@ class Recorder:
                 self.lifetimes.extend(rows["Lifetime"][0, count - born:count].tolist())
         for at in DIAG_TIMES:
             if abs(t0 + DT - at) < DT / 2:
-                self.snapshots[at] = snapshot(e, count, self.mesh_only)
+                self.snapshots[at] = snapshot(e, count, self.mesh_only, self.position_attr)
         if count:
             seen = rows["SpriteSize"]
             if seen is None or (self.mesh_only and rows["Scale"] is not None):
@@ -182,6 +184,7 @@ class Recorder:
         if age is None or life is None or not count:
             return
         age, life = age[0], life[0]
+        self.record_paths(e, count, age, life)
         self.tick_ribbon(e, count, t0, age, life, rows["Color"])
         if np.any((life > 0) & (age > life * 1.01 + 2 * DT)):
             self.persistent = True
@@ -234,6 +237,19 @@ class Recorder:
         self.colors.append(None if rows["Color"] is None else rows["Color"][:, ok])
         self.sizes.append(None if size is None else size[:, ok])
 
+
+    def record_paths(self, e, count, age, life):
+        drawn, base = e.attribute(self.position_attr), e.attribute("Position")
+        ids = e.attribute("ID")
+        if ids is None:
+            ids = e.attribute("UniqueID")
+        if drawn is None or base is None or ids is None or ids.shape[0] == 0 or drawn.shape[0] < 3 or base.shape[0] < 3:
+            return
+        second = ids.shape[0] > 1
+        drawn, base = np.array(drawn[:3, :count], np.float64), np.array(base[:3, :count], np.float64)
+        for j in np.nonzero(life > 0)[0]:
+            key = (int(ids[0, j]), int(ids[1, j]) if second else 0)
+            self.paths.setdefault(key, []).append((float(age[j] / life[j]), drawn[:, j], float(age[j]), base[:, j]))
 
     def tick_ribbon(self, e, count, t0, age, life, color):
         width, position = e.attribute("RibbonWidth"), e.attribute("Position")
@@ -308,12 +324,14 @@ def ribbon_count(r):
 DIAG_TIMES = (0.1, 0.5, 1.0, 2.0, 4.0)
 
 
-def snapshot(e, count, mesh_only=False):
+def snapshot(e, count, mesh_only=False, position="Position"):
     """Live particles at one moment: how many, the box they fill (cm) and their mean size."""
     out = {"count": count, "box": None, "size": None}
     if not count:
         return out
-    pos = e.attribute("Position")
+    pos = e.attribute(position)      # where the renderer draws them
+    if pos is None:
+        pos = e.attribute("Position")
     if pos is not None and pos.shape[0] >= 3:
         p = np.array(pos[:3, :count], np.float64)
         out["box"] = [float(v) for v in (p.max(axis=1) - p.min(axis=1))]
@@ -334,8 +352,16 @@ def mesh_only(system, emitter):
     return bool(kinds) and all("Mesh" in t for t in kinds)
 
 
-def play(exports, user, seconds, seed=1):
+def position_binding(system, emitter):
+    for rtype, props in renderer_exports(system, emitter):
+        if ("Mesh" in rtype or "Sprite" in rtype) and props.get("bIsEnabled", True):
+            return binding_name(props, "PositionBinding", "Position")
+    return "Position"
+
+
+def play(exports, user, seconds, seed=1, lod_distance=0.0):
     system = niagara.System(exports, seed=seed, user=user)
+    system.lod_distance = float(lod_distance)
     recorders = {}
     for i in range(int(round(seconds / DT))):
         system.tick(DT)
@@ -343,6 +369,7 @@ def play(exports, user, seconds, seed=1):
             if e.name not in recorders:
                 recorders[e.name] = Recorder(tracked_names(system, e))
                 recorders[e.name].mesh_only = mesh_only(system, e)
+                recorders[e.name].position_attr = position_binding(system, e)
             recorders[e.name].tick(e, i * DT)
         if system.done:
             break
@@ -1002,6 +1029,86 @@ def radial_birth(r, name=""):
     return {"center": [r4(c) for c in center], "radius": [r4(radius.min()), r4(radius.max())], "speed": [r4(speed.min()), r4(speed.max())]}
 
 
+ORBIT_MIN_TURN = 10.0       # degrees a particle must circle over its life to count as orbiting
+ORBIT_SETTLED = 0.3         # normalised age from which radius, height and turn rate are read
+
+
+def orbit_fit(r):
+    """Particles circling the emitter's up axis at a steady rate, for Unity's Orbital velocity: the ranges of radius (cm), of
+    height above the particle's Position (cm) and of turn rate (degrees/s, Unreal's sense), and how the height of the
+    centre moves over life. None unless nearly every particle that lived long enough does this."""
+    grid = np.linspace(0.0, 1.0, STREAM_POINTS)
+    radius, height, rate, turn, rise = [], [], [], [], []
+    tried = 0
+    for samples in r.paths.values():
+        ages = np.array([s[0] for s in samples])
+        late = ages > ORBIT_SETTLED
+        if ages.max() < 0.6 or late.sum() < 8:
+            continue
+        tried += 1
+        drawn, base = np.array([s[1] for s in samples]), np.array([s[3] for s in samples])
+        seconds = np.array([s[2] for s in samples])
+        separate = r.position_attr != "Position"
+        x, y = drawn[:, 0], drawn[:, 1]
+        rad = np.hypot(x, y)[late]
+        angle = np.unwrap(np.arctan2(y, x))[late]
+        if rad.mean() < 5.0 or rad.std() > 0.05 * rad.mean():
+            continue
+        line = np.polyfit(seconds[late], angle, 1)
+        if np.degrees(np.abs(angle - np.polyval(line, seconds[late])).max()) > 3.0:
+            continue
+        life = float(np.median(seconds[late] / ages[late]))
+        if abs(np.degrees(line[0])) * life < ORBIT_MIN_TURN:
+            continue
+        z = base[:, 2] if separate else drawn[:, 2]
+        radius.append(float(rad.mean()))
+        first = float(z[np.argmin(ages)])    # where it was born; Unity's shape takes this, the velocity only what changes
+        height.append(first + (float(np.median((drawn[:, 2] - z)[late])) if separate else 0.0))
+        rate.append(float(np.degrees(line[0])))
+        rise.append(np.interp(grid, ages, z - first))
+    if len(rate) < MOTION_MIN_PARTICLES or len(rate) < 0.9 * tried:
+        return None
+    rise = np.array(rise)
+    return {"particles": len(rate), "radius": [r4(min(radius)), r4(max(radius))], "height": [r4(min(height)), r4(max(height))],
+            "rate": [r4(min(rate)), r4(max(rate))], "riseMin": [r4(v) for v in rise.min(axis=0)],
+            "riseMax": [r4(v) for v in rise.max(axis=0)], "attribute": r.position_attr}
+
+
+VIEW_DISTANCES = (500, 1000, 1500, 2000, 2500, 3000, 4000, 5000, 7500, 10000, 15000)     # cm
+
+
+def size_peak(r):
+    return max((float(np.abs(s).max()) for s in r.sizes if s is not None and s.size), default=None)
+
+
+def find_view_fade(exports, recorders, gated, seconds):
+    """Emitters whose particles have no size up close because their scripts grow them with viewing distance
+    (Engine.Owner.LODDistance). {emitter: (hidden up to cm, full from cm)}; their recorder is replaced by one from far away."""
+    hidden = [n for n, r in recorders.items() if r.total and size_peak(r) == 0.0]
+    fades = {}
+    if not hidden:
+        return fades
+    peaks = {n: [] for n in hidden}
+    for distance in VIEW_DISTANCES:
+        for n in hidden:
+            _, probe = play(exports, gate_values(gated.get(n, [])), min(seconds, 4.0), lod_distance=distance)
+            peaks[n].append(size_peak(probe[n]) or 0.0 if n in probe else 0.0)
+    for n in hidden:
+        top = max(peaks[n])
+        if top <= 0.0:
+            continue
+        first = next(i for i, v in enumerate(peaks[n]) if v > 0.0)
+        full = next(i for i, v in enumerate(peaks[n]) if v >= 0.99 * top)
+        near = float(VIEW_DISTANCES[first - 1]) if first else 0.0
+        far = float(VIEW_DISTANCES[full])
+        _, again = play(exports, gate_values(gated.get(n, [])), seconds, lod_distance=far)
+        again[n].window = seconds
+        recorders[n] = again[n]
+        fades[n] = (near, far)
+        print("%s has no size up close: it grows in between %.0f and %.0f m away" % (n, near / 100, far / 100))
+    return fades
+
+
 def summarize(system, e, r, required, approximate):
     bursts, period, rate = split_births(r.births)
     color, size, start = curves(r)
@@ -1104,6 +1211,7 @@ def _replay(exports, name, source, seconds):
             recorders[n] = prec[n]
             gated[n] = params
             stretched[n] = psys
+    fades = find_view_fade(exports, recorders, gated, seconds)
     system.diag_recorders = recorders
     approximate = set(system.approximate)
     emitters = []
@@ -1116,6 +1224,13 @@ def _replay(exports, name, source, seconds):
         em["stretched"] = em["name"] in stretched
     extend_streams(exports, emitters, recorders, gated, seconds)
     extend_persistent(exports, emitters, recorders, gated, seconds)
+    for em in emitters:
+        em["orbit"] = orbit_fit(recorders[em["name"]]) if MOTION_FIT else None
+        if em["orbit"]:     # a longer play gives many more particles to take the ranges from
+            name = em["name"]
+            _, longer = play(exports, gate_values(gated.get(name, [])), max(seconds, 14.0))
+            em["orbit"] = (orbit_fit(longer[name]) if name in longer else None) or em["orbit"]
+        em["viewFade"] = list(fades[em["name"]]) if em["name"] in fades else None
     return system, emitters, skipped
 
 

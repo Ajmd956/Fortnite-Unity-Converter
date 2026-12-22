@@ -1,4 +1,7 @@
 ## Version 3
+- Particles: particles that circle an effect (Unreal draws them at their own orbit position) now orbit in Unity with Orbital velocity instead of bunching up in the middle. Convert again
+- Particles: emitters Unreal only shows from far away no longer convert at size 0. They are full size and fade in over the same distances
+- Materials: HDR colors are no longer gamma encoded, which washed them out. Reconvert and make a new material
 - UEFN models: an uncooked mesh the full reader stops on is now loaded from just the parts a mesh needs (points, normals, UVs, colours, triangles, material slots)
 - Particles: mesh particles whose mesh did not export no longer get a width of 0, so they are not flat once the mesh is there. Convert again
 - Particles: converting several effects at once no longer mixes their Unity measurements, so Fix Assets and Diagnose compare each effect with its own
