@@ -1,4 +1,6 @@
 ## Version 3
+- Materials: removed the Unreal Tonemap checkbox, which did nothing useful. Reconvert and make a new material to drop it
+- Meshes: a mesh with one UV set now gets it as the second set too, as Unreal does, so layers that tile on the second set are no longer flat. Convert again
 - Materials: a circle mask (SphereMask) with something wired into Hardness was read 100 times too soft, so thin rings came out as wide glows. Reconvert and make a new material
 - Materials: fixed HDR colors coming out too saturated (for example too blue) in Linear projects. Reconvert and make a new material
 - Particles: particles that circle an effect (Unreal draws them at their own orbit position) now orbit in Unity with Orbital velocity instead of bunching up in the middle. Convert again
@@ -13,7 +15,6 @@
 - Particles: the stand-in for an uncooked GPU emitter now uses the lifetime, sprite size and spawn rate stored in the asset where there are any
 - Particles: a GPU emitter from an uncooked asset now gets an approximate stand-in instead of being left out
 - Materials: fixed a compile error (_FlipNormalY) in unlit shaders that read a normal map
-- Materials: unlit shaders now have an Unreal Tonemap checkbox (off by default) that rolls off bright colors the way Unreal does. Reconvert a material to get it. Leave it off if your world already tonemaps
 - Materials: every texture that carries color now has its own Tint picker under Colors (white leaves it unchanged, black removes its color), so colors that come from a texture and not from a fixed value can be edited too
 - Materials: a texture that exports completely blank (every pixel 0) is now reported in the conversion warnings instead of silently reading as black
 - UEFN textures: delta-coded color (BGRA8 and RGBA8) sources and 16-bit grey sources, and delta-coded sources of any width, are now read at full size instead of failing or falling back to the 256 px thumbnail. The block length is found by testing, so other block sizes are handled too

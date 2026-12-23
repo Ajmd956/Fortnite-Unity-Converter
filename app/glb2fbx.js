@@ -142,6 +142,10 @@ function collect(json, bin) {
         if (prim.attributes.TEXCOORD_1 !== undefined) {
           const t = readAccessor(json, bin, prim.attributes.TEXCOORD_1)
           for (let i = 0; i < count; i++) uv2.push(t[i * 2], 1 - t[i * 2 + 1])
+        } else if (prim.attributes.TEXCOORD_0 !== undefined) {
+          // Unreal gives a material the mesh's last UV set when it asks for one the mesh does not have; Unity would give it zeros
+          const t = readAccessor(json, bin, prim.attributes.TEXCOORD_0)
+          for (let i = 0; i < count; i++) uv2.push(t[i * 2], 1 - t[i * 2 + 1])
         } else {
           hasUv2 = false
         }
