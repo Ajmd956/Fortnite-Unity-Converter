@@ -132,6 +132,20 @@ def linear_to_gamma(x):
     return x ** 0.45454545
 
 
+def color_prop(c):
+    """A linear RGBA value as the text of a Unity Color property. Unity converts every Color property, [HDR] ones too, from gamma in a Linear project."""
+    return ", ".join(pf(v) for v in [linear_to_gamma(x) if x > 0 else 12.92 * x for x in c[:3]] + list(c[3:]))
+
+
+def gamma_to_linear(x):
+    """Same curve as Unity's Mathf.GammaToLinearSpace."""
+    if x <= 0.04045:
+        return x / 12.92
+    if x < 1.0:
+        return ((x + 0.055) / 1.055) ** 2.4
+    return x ** 2.2
+
+
 COLOR_WORDS = re.compile(r"colou?r|tint|emissive|emission|glow|albedo|diffuse", re.I)
 MOTION_WORDS = re.compile(r"speed|pann|scroll|velocity|rotat|spin|drift|flow", re.I)
 NONCOLOR_WORDS = re.compile(r"tile|tiling|uv|offset|pan|dir|position|pos$|_pos_|rotation|scale|size|center|centre|origin|axis|normal|range|amount|time|distort|bounds|extent|radius|channel|select|switch|param|setting|data|index|count|weight|strength|intensity|power|exponent|threshold|clip|frequency|amplitude|min$|max$|_min_|_max_", re.I)
@@ -1731,7 +1745,8 @@ class Translator:
                 d = self.tmp("%s / max(%s, 0.00001)" % (d.e, scale.e), 1)
                 self.note("SphereMask around the object's own position (glow radius) is divided by the object's scale, so the glow keeps the same size and brightness relative to the mesh when it is scaled in Unity")
             nd = self.tmp("%s / max(%s, 0.00001)" % (d.e, par(radius.e)), 1)
-            soft = self.tmp("1.0 - %s * 0.01" % par(hard.e), 1)
+            # a wired Hardness is already 0..1; only the node's own HardnessPercent setting is a percentage
+            soft = self.tmp(("1.0 - %s" if linked(p.get("Hardness")) else "1.0 - %s * 0.01") % par(hard.e), 1)
             return self.tmp("saturate((1.0 - %s) / max(%s, 0.00001))" % (nd.e, soft.e), 1)
         if t == "Fresnel":
             n = self.input(g, p.get("Normal"), scope, None) or self.pixel_normal()
@@ -1843,7 +1858,7 @@ class Translator:
                 col = self.tmp("lerp(IN.color, IN.pcol, _PorterParticleStreams)", 4).e
             else:
                 col = self.tmp("lerp(vcol, v.texcoord1, _PorterParticleStreams)", 4).e
-            use = self.scalar_prop("Use Vertex Color", 1.0)
+            use = self.scalar_prop("Use Vertex Color", 0.0)
             tint = self.vector_prop("Particle Tint", (1.0, 1.0, 1.0, 1.0))
             rgb = self.tmp("lerp(float3(1.0, 1.0, 1.0), %s.rgb, %s) * %s.rgb" % (col, use.e, tint.e), 3)
             a = self.tmp("lerp(1.0, %s.a, %s) * %s.a" % (col, use.e, tint.e), 1)
@@ -1908,7 +1923,7 @@ class Translator:
         if t == "DynamicParameter":
             d = p.get("DefaultValue") or {}
             idx = int(p.get("ParameterIndex", 0) or 0)
-            dflt = [float(d.get(k, 0.0)) for k in ("R", "G", "B", "A")]
+            dflt = [float(d.get(k, 1.0)) for k in ("R", "G", "B", "A")]
             self.dpdefault.setdefault(idx, list(dflt))
             if DP_VISIBLE_PREVIEW_DEFAULTS:
                 # UE shows nothing when a particle sends no data (a 0 here usually means "not born yet / fully masked"),
@@ -3336,10 +3351,9 @@ def build(src, entry, name, graph_path, blend=None, two_sided=None):
                 o.append('        %s ("%s", Float) = %s' % (k, label, pf(v["default"])))
             else:
                 if v.get("color"):
-                    # Real Color property: Unity draws the picker itself, no script needed. Unity passes [HDR] colors to the shader exactly as stored
-                    # (only non-HDR colors are converted from sRGB), so the default is Unreal's linear value unchanged.
+                    # Real Color property: Unity draws the picker itself, no script needed
                     d = v["default"]
-                    o.append('        [HDR] %s ("%s", Color) = (%s)' % (k, label, ", ".join(pf(c) for c in d)))
+                    o.append('        [HDR] %s ("%s", Color) = (%s)' % (k, label, color_prop(d)))
                 else:
                     o.append('        %s ("%s", Vector) = (%s)' % (k, label, ", ".join(pf(c) for c in v["default"])))
         o.append("        [Space(6)]")
@@ -4167,7 +4181,7 @@ def build_fallback(entry, name):
         o.append('        _BaseColor ("Base Color", Color) = (%s)' % ", ".join(pf(c) for c in (linear_to_gamma(d[0]), linear_to_gamma(d[1]), linear_to_gamma(d[2]), d[3])))
     if emis_vec is not None:
         d = emis_vec
-        o.append('        [HDR] _EmissiveColor ("Emissive Color", Color) = (%s)' % ", ".join(pf(c) for c in d))
+        o.append('        [HDR] _EmissiveColor ("Emissive Color", Color) = (%s)' % color_prop(d))
     if emis_int is not None and ("emissive" in picked or emis_vec is not None):
         o.append('        _EmissiveIntensity ("Emissive Intensity", Float) = %s' % pf(emis_int))
     if "mask" not in picked and not unlit:
@@ -6182,6 +6196,9 @@ def bake_hidden_props(text, names):
             dims = int(ctype[-1]) if ctype[-1].isdigit() else 0
             if dims < 2 or len(nums) < dims:
                 continue
+            if typ == "Color":
+                # the shader saw the linear value of a Color property, so that is what gets baked in
+                nums[:3] = [gamma_to_linear(v) for v in nums[:3]]
             value = "%s(%s)" % (ctype, ", ".join(repr(v) for v in nums[:dims]))
         else:
             if not nums or ctype[-1].isdigit():

@@ -59,7 +59,7 @@ void clip(float x){if(x<0.)discard;}
     return out
   }
 
-  function gammaToLinear(c) { return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4) }
+  function gammaToLinear(c) { return c <= 0.04045 ? c / 12.92 : c < 1 ? Math.pow((c + 0.055) / 1.055, 2.4) : Math.pow(c, 2.2) }
 
   function pullProgram(text) {
     const a = text.indexOf('CGPROGRAM'), b = text.indexOf('ENDCG')
@@ -243,7 +243,7 @@ void clip(float x){if(x<0.)discard;}
       if (p) {
         value = p.value.slice(0, size)
         while (value.length < size) value.push(0)
-        color = p.type === 'Color' && !p.hdr
+        color = p.type === 'Color'
         if (color) value = [gammaToLinear(value[0]), gammaToLinear(value[1]), gammaToLinear(value[2]), value[3]]
       }
       uniforms.push({ name: d.name, size, value })

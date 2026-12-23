@@ -61,6 +61,7 @@ public static partial class PorterPropBuilder
             if (pi >= 0) hasKids[pi] = true;
         }
         var objs = new List<GameObject>();
+        placeholders.Clear();
         for (int i = 0; i < nodes.Count; i++)
         {
             var n = D(nodes[i]);
@@ -75,6 +76,7 @@ public static partial class PorterPropBuilder
             else if (kind == "audio") BuildAudio(go, n);
             else if (kind == "particles") BuildParticles(go, n);
         }
+        SpreadPlaceholders(objs[0]);
         if (missing > 0 && !allowPartial)
         {
             UnityEngine.Object.DestroyImmediate(objs[0]);
@@ -98,6 +100,38 @@ public static partial class PorterPropBuilder
             foreach (var r in L(spec["report"])) sb.AppendLine("[extractor] " + S(r));
         Debug.Log(sb.ToString());
         return prefab;
+    }
+
+    static readonly List<ParticleSystem> placeholders = new List<ParticleSystem>();
+
+    static void SpreadPlaceholders(GameObject root)
+    {
+        float radius = 0f;
+        foreach (var r in root.GetComponentsInChildren<MeshRenderer>(true))
+        {
+            var half = r.bounds.extents;
+            radius = Mathf.Max(radius, half.x, half.y, half.z);
+        }
+        if (radius <= 0f) radius = 1f;
+        foreach (var ps in placeholders)
+        {
+            if (ps == null) continue;
+            var shape = ps.shape;
+            shape.enabled = true;
+            shape.shapeType = ParticleSystemShapeType.Sphere;
+            shape.radius = radius;
+            shape.scale = Vector3.one;
+            var main = ps.main;
+            if (!ps.velocityOverLifetime.enabled) main.startSpeed = radius * 0.06f;
+            var size = ps.sizeOverLifetime;
+            if (!size.enabled)
+            {
+                size.enabled = true;
+                size.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.Linear(0f, 1f, 1f, 0f));
+            }
+            log.Add("APPROX " + ps.gameObject.name + ": stand-in spread over a " + radius.ToString("0.##") + " m sphere (the size of the prop's meshes), drifting and shrinking");
+        }
+        placeholders.Clear();
     }
 
     static Vector3 P(Vector3 ue)
@@ -491,10 +525,66 @@ public static partial class PorterPropBuilder
         }
         if (e.ContainsKey("placeholder") && B(e["placeholder"], false))
         {
-            // A GPU emitter's real simulation is not stored in the cook, so its stand-in is kept in the prefab but switched off.
-            go.SetActive(false);
-            log.Add("APPROX " + name + ": GPU emitter kept in the prefab as a disabled object; its simulation is only in the GPU shader, so tick the object on to see the stand-in built from its stored curves");
+            if (!mod.ContainsKey("position") || mod["position"] == null) placeholders.Add(ps);
+            log.Add("APPROX " + name + ": GPU emitter shown as a stand-in; its real simulation is only in the GPU shader");
         }
+        if (!isLight) KeepVertexColor(pr, name);
+        KeepRunning(ps, e, lmin, name);
+    }
+
+    static void KeepVertexColor(ParticleSystemRenderer pr, string name)
+    {
+        var mats = pr.sharedMaterials;
+        string ownTail = "_" + Safe(currentBlueprint) + "_" + Safe(name);
+        bool changed = false;
+        for (int i = 0; i < mats.Length; i++)
+        {
+            var m = mats[i];
+            if (m == null || !m.HasProperty("_S_Use_Vertex_Color") || m.GetFloat("_S_Use_Vertex_Color") > 0.5f) continue;
+            if (!m.name.EndsWith(ownTail) && !m.name.EndsWith(ownTail + "_params")) m = ScalarCopy(m, name);
+            m.SetFloat("_S_Use_Vertex_Color", 1f);
+            EditorUtility.SetDirty(m);
+            mats[i] = m;
+            changed = true;
+        }
+        if (changed) pr.sharedMaterials = mats;
+    }
+
+    static void KeepRunning(ParticleSystem ps, Dictionary<string, object> e, float lmin, string name)
+    {
+        var main = ps.main;
+        int alive = (int)N(e.ContainsKey("maxAlive") ? e["maxAlive"] : null, 0);
+        var times = new List<float>();
+        int burst = 0;
+        bool rate = false;
+        foreach (var so in L(e["spawn"]))
+        {
+            var s = D(so);
+            if (S(s["type"]) == "Rate") rate = true;
+            if (S(s["type"]) != "Burst") continue;
+            float a, b;
+            ScalarRange(s["amount"], 1, out a, out b);
+            burst += Mathf.RoundToInt(Mathf.Max(a, b));
+            times.Add((float)N(s["time"], 0));
+        }
+        if (lmin >= 3599f)
+        {
+            main.loop = true;
+            main.maxParticles = Mathf.Max(1, alive > 0 ? alive : burst);
+            log.Add("APPLIED " + name + ": its particles never die, so it loops and holds at most " + main.maxParticles + " of them");
+            return;
+        }
+        if (main.loop || rate || times.Count < 3) return;
+        times.Sort();
+        float step = (times[times.Count - 1] - times[0]) / (times.Count - 1);
+        if (step <= 0f) return;
+        for (int i = 1; i < times.Count; i++)
+            if (Mathf.Abs(times[i] - times[i - 1] - step) > step * 0.1f) return;
+        float period = times[times.Count - 1] - times[0] + step;
+        if (main.duration - times[times.Count - 1] > step * 1.1f) return;
+        main.duration = times[0] + period;
+        main.loop = true;
+        log.Add("APPROX " + name + ": evenly spaced bursts, so it loops every " + main.duration.ToString("0.##") + " s");
     }
 
     static int ParticleCap(Dictionary<string, object> e)
@@ -2682,7 +2772,12 @@ public static partial class PorterPropBuilder
                 var v = L(kv.Value);
                 if (v.Count < 4) continue;
                 if (target == null) target = (m.name.EndsWith(ownTail) || m.name.EndsWith(ownTail + "_params")) ? m : ScalarCopy(m, name);
-                target.SetVector(prop, new Vector4((float)N(v[0], 0), (float)N(v[1], 0), (float)N(v[2], 0), (float)N(v[3], 0)));
+                var value = new Color((float)N(v[0], 0), (float)N(v[1], 0), (float)N(v[2], 0), (float)N(v[3], 0));
+                // Unity converts a Color property from gamma in a Linear project, so Unreal's linear value is encoded first
+                int index = target.shader.FindPropertyIndex(prop);
+                if (QualitySettings.activeColorSpace == ColorSpace.Linear && index >= 0 && target.shader.GetPropertyType(index) == UnityEngine.Rendering.ShaderPropertyType.Color)
+                    value = value.gamma;
+                target.SetVector(prop, value);
                 log.Add("APPLIED " + name + ": renderer material vector override " + prop);
             }
             if (target != null)
@@ -2714,6 +2809,7 @@ public static partial class PorterPropBuilder
             AssetDatabase.CreateAsset(inst, path);
         }
         inst.SetFloat("_PorterParticleStreams", 1f);
+        if (inst.HasProperty("_S_Use_Vertex_Color")) inst.SetFloat("_S_Use_Vertex_Color", 1f);
         // the shader's inspector value for a Dynamic Parameter is a visible one for plain use; on a converted particle a component the
         // particle does not send goes back to the default the Unreal node has (kept in _DP_Dynamic_Parameter_<i>_UE)
         for (int dpi = 0; dpi < 4; dpi++)

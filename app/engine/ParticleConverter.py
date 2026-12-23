@@ -931,8 +931,8 @@ def scripted_emitter_spec(loader, system, em, seconds):
 
 
 PERSIST_LIFE = 3600.0
-PLACEHOLDER_LIFETIME = 2.0
-PLACEHOLDER_SPRITE_CM = 50.0
+PLACEHOLDER_LIFETIME = 5.0
+PLACEHOLDER_SPRITE_CM = 100.0
 PLACEHOLDER_DEFAULT_COUNT = 32
 PLACEHOLDER_MAX_COUNT = 200
 PLACEHOLDER_SPEED_XY_CM = 150.0
@@ -1152,7 +1152,7 @@ def gpu_placeholder_spec(loader, system, handle, version):
             ("spread over its fixed bounds " + str([round(x) for x in box[0]]) + " to " + str([round(x) for x in box[1]]) + " cm") if box is not None else "no usable bounds, spawns at its origin",
             "local space" if bool(version.get("bLocalSpace", False)) else "world space"]
     note("INFERRED", name + ": GPU emitter placeholder, its simulation lives only in the GPU shader so its real spawn, motion, size and colour could not be read. Built from what the asset stores (" + "; ".join(kept) +
-         "). " + ("Anything not listed as read from the asset is guessed: " if read else "Guessed: ") + "lifetime " + str(round(life, 2)) + " s, " + (("sprite size from the asset" if size_known else "sprite size " + str(int(PLACEHOLDER_SPRITE_CM)) + " cm") if sprite else "mesh scale 1") + (", upward spread velocity so the velocity-aligned sprite has a direction" if "velocity" in mods else "") + ", spawn rate " + str(round(rate, 1)) + " per second" + (" (allocation mode " + mode + ")" if mode else "") + ". The object is left switched off in the prefab so a wrong-looking stand-in is not shown by default")
+         "). " + ("Anything not listed as read from the asset is guessed: " if read else "Guessed: ") + "lifetime " + str(round(life, 2)) + " s, " + (("sprite size from the asset" if size_known else "sprite size " + str(int(PLACEHOLDER_SPRITE_CM)) + " cm") if sprite else "mesh scale 1") + (", upward spread velocity so the velocity-aligned sprite has a direction" if "velocity" in mods else "") + ", spawn rate " + str(round(rate, 1)) + " per second" + (" (allocation mode " + mode + ")" if mode else "") + ". The stand-in is switched on in the prefab, so check it against Unreal")
     return {
         "name": name,
         "local": bool(version.get("bLocalSpace", False)),

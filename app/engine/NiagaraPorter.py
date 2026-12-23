@@ -128,6 +128,7 @@ class Recorder:
 
     def __init__(self, track=()):
         self.track = list(track)
+        self.held = {}
         self.tracked = {}       # attribute: {particle: [(normalised age, components)]}
         self.position_attr = "Position"     # what the renderer draws the particle at (its PositionBinding)
         self.paths = {}         # particle id: [(normalised age, drawn position, age in seconds, Position)]
@@ -181,6 +182,11 @@ class Recorder:
         if count and rows["SpriteSize"] is not None and not self.mesh_only:
             self.sprite = True
         age, life = rows["Age"], rows["Lifetime"]
+        if count and (age is None or life is None):
+            for name in self.track:
+                a = e.attribute(name)
+                if a is not None and a.shape[0] and not stream_is_motion(name):
+                    self.held[name] = np.array(a[:, :count], np.float64)
         if age is None or life is None or not count:
             return
         age, life = age[0], life[0]
@@ -654,6 +660,11 @@ def stream_curves(r):
         cube = np.stack(rows)
         out[name] = {"width": int(cube.shape[2]), "particles": int(cube.shape[0]),
                      "min": cube.min(axis=0).tolist(), "max": cube.max(axis=0).tolist(), "mean": cube.mean(axis=0).tolist()}
+    if not r.ages:
+        for name, vals in r.held.items():
+            cube = np.repeat(vals.T[:, None, :], STREAM_POINTS, axis=1)
+            out[name] = {"width": int(cube.shape[2]), "particles": int(cube.shape[0]),
+                         "min": cube.min(axis=0).tolist(), "max": cube.max(axis=0).tolist(), "mean": cube.mean(axis=0).tolist()}
     return out
 
 
