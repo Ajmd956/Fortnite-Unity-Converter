@@ -581,6 +581,30 @@ def resample(points, keys, count):
     return out
 
 
+MEAN_FIT_PARTICLES = 20
+MEAN_FIT_SKEW = 0.15
+
+
+def fit_size_range(lo, hi, mean, particles):
+    """Unity draws a start size evenly between two values. When Unreal's sizes bunch toward one end of their range,
+    the far end is pulled in so that Unity's average matches Unreal's. (min, max, axes changed)"""
+    lo, hi, changed = dict(lo), dict(hi), []
+    if particles < MEAN_FIT_PARTICLES:
+        return lo, hi, changed
+    for k in ("x", "y", "z"):
+        if k not in lo or k not in hi or k not in mean:
+            continue
+        mid = (lo[k] + hi[k]) / 2.0
+        if abs(mean[k] - mid) <= MEAN_FIT_SKEW * max(abs(mean[k]), 1e-9):
+            continue
+        if mean[k] < mid:
+            hi[k] = round(max(lo[k], 2.0 * mean[k] - lo[k]), 4)
+        else:
+            lo[k] = round(min(hi[k], 2.0 * mean[k] - hi[k]), 4)
+        changed.append(k)
+    return lo, hi, changed
+
+
 def stream_spec(emname, em, rs):
     st = em.get("streams") or {}
     out = {"color": None, "dp": []}
@@ -799,11 +823,16 @@ def scripted_emitter_spec(loader, system, em, seconds):
     rng = em.get("startSizeRange")
     lo = (rng or {}).get("min") or start
     hi = (rng or {}).get("max") or start
+    spread = em.get("sizeSpread")
+    if spread:
+        lo, hi, fitted = fit_size_range(lo, hi, start, spread["particles"])
+        if fitted:
+            em["sizeMeanFit"] = True
+            note("APPROX", name + ": Unreal's starting sizes on axis " + "/".join(fitted) + " are not spread evenly, so the range is narrowed to keep the average size; the rarest sizes are not drawn")
     if sprite:
         mods["spriteSize"] = {"min": xyz([lo["x"], lo["y"], 0.0]), "max": xyz([hi["x"], hi["y"], 0.0])}
     else:
         mods["meshScale"] = {"min": xyz([lo["x"], lo["y"], lo["z"]]), "max": xyz([hi["x"], hi["y"], hi["z"]])}
-    spread = em.get("sizeSpread")
     if spread:
         note("INFERRED", name + ": each of the " + str(spread["particles"]) + " particles starts at its own random size (" + ", ".join(
             k + " " + str(round(abs(lo[k]), 2)) + " to " + str(round(abs(hi[k]), 2)) for k in ("x", "y", "z") if abs(hi[k] - lo[k]) > 1e-3 * max(abs(hi[k]), 1e-9)) +

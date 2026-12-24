@@ -115,7 +115,10 @@ def compare_emitter(summary, spec, peak_of):
         lo = (rng.get("min") or start).get("x")
         hi = (rng.get("max") or start).get("x")
         if num(lo) is not None and num(hi) is not None:
-            rows.append(compare_range("start size, width (%s)" % summary.get("sizeUnit", ""), (min(lo, hi), max(lo, hi)), unity_size(spec)))
+            size_row = compare_range("start size, width (%s)" % summary.get("sizeUnit", ""), (min(lo, hi), max(lo, hi)), unity_size(spec))
+            if summary.get("sizeMeanFit") and size_row["status"] == "differs":
+                size_row["status"], size_row["why"] = "approx", "the range is narrowed so the average size matches Unreal"
+            rows.append(size_row)
 
     period = num(summary.get("loopPeriod")) or 0.0
     dur = span((spec.get("loop") or {}).get("duration"))

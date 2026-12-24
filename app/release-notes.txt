@@ -1,4 +1,6 @@
 ## Version 3
+- Particles: emitters whose random sizes bunch toward one end now keep Unreal's average size instead of averaging too large. Convert again
+- Particles: rebuilding now turns Scale Vertex back to the shader's setting on materials made by an older version
 - Particles: the second material of a particle mesh is drawn again (both copies were drawing the first part). Convert again
 - Materials: very bright colours no longer turn pure yellow or blinding white without post-processing (new Fix Bright Colors checkbox, on by default). Reconvert and make a new material
 - Materials: camera-facing lines such as lightning keep their width when the effect is scaled. Reconvert and make a new material

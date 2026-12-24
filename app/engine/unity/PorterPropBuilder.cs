@@ -3007,6 +3007,8 @@ public static partial class PorterPropBuilder
             AssetDatabase.CreateAsset(inst, path);
         }
         inst.SetFloat("_PorterParticleStreams", 1f);
+        int scaleProperty = inst.shader.FindPropertyIndex("_PorterWpoScale");
+        if (scaleProperty >= 0) inst.SetFloat("_PorterWpoScale", inst.shader.GetPropertyDefaultFloatValue(scaleProperty));
         if (inst.HasProperty("_S_Use_Vertex_Color")) inst.SetFloat("_S_Use_Vertex_Color", 1f);
         // the shader's inspector value for a Dynamic Parameter is a visible one for plain use; on a converted particle a component the
         // particle does not send goes back to the default the Unreal node has (kept in _DP_Dynamic_Parameter_<i>_UE)
