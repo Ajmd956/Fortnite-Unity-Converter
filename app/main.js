@@ -2219,7 +2219,7 @@ async function buildBlueprintPrefabs(made, outDir, rootName) {
     if (stopped) return built
     const lines = tail().split(/\r?\n/)
     for (const line of lines) {
-      if (/^Porter:|^\[extractor\]|^Shader error in |^(REPORT|DIAG|COMPARE|STREAMS|UNVERIFIED|LIGHT|DECAL|SPARK|SPIN|CHECK|NOT APPLIED|APPROX|DEFAULT|FACING|MISSING|SHAPE|STATE|UNSUPPORTED) /.test(line)) send('engine:log', line + '\n')
+      if (/^Porter:|^\[extractor\]|^Shader error in |^(REPORT|DIAG|DRAW|APPLIED|FIT|COMPARE|STREAMS|UNVERIFIED|LIGHT|DECAL|SPARK|SPIN|CHECK|NOT APPLIED|APPROX|DEFAULT|FACING|MISSING|SHAPE|STATE|UNSUPPORTED) /.test(line)) send('engine:log', line + '\n')
     }
     // What Unity measured on the built particle prefab is saved beside the report so Fix Assets can compare it with Unreal
     if (particle) {
