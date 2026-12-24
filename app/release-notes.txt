@@ -1,4 +1,5 @@
 ## Version 3
+- Particles: a material texture that Unreal fills from a colour curve (for example a Color Gradient) is now baked from that curve instead of keeping the material's own texture. Convert again
 - Particles: emitters whose random sizes bunch toward one end now keep Unreal's average size instead of averaging too large. Convert again
 - Particles: rebuilding now turns Scale Vertex back to the shader's setting on materials made by an older version
 - Particles: the second material of a particle mesh is drawn again (both copies were drawing the first part). Convert again

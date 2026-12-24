@@ -285,6 +285,41 @@ def renderer_hidden(rp, show_tagged=False):
     return None
 
 
+GRADIENT_SAMPLES = 256
+
+
+def gradient_overrides(system, emname, rp):
+    """Material textures a renderer replaces with a Niagara colour curve, each sampled over 0..1 in linear colour."""
+    found = []
+    for bind in (rp.get("MaterialParameters") or {}).get("AttributeBindings") or []:
+        param = str(bind.get("MaterialParameterName") or "")
+        variable = bind.get("NiagaraVariable") or {}
+        source = str(variable.get("Name") or "")
+        if "ColorCurve" not in str(variable.get("TypeDef")):
+            continue
+        tail = "_" + source.replace(".", "_")
+        curves = [e["props"] for e in getattr(system, "exports", None) or []
+                  if e["type"] == "NiagaraDataInterfaceColorCurve" and str(e["name"]).endswith(tail)]
+        lut = (curves[0].get("ShaderLUT") or []) if curves else []
+        count = len(lut) // 4
+        if count < 2 or len(lut) != count * 4 or any(c.get("ShaderLUT") != lut for c in curves):
+            note("MISSING", emname + ": the material texture " + param + " comes from the colour curve " + source + " in Unreal, and its values could not be read")
+            continue
+        times = [_float(k.get("Time")) for name in ("RedCurve", "GreenCurve", "BlueCurve", "AlphaCurve")
+                 for k in (curves[0].get(name) or {}).get("Keys") or []]
+        first, last = (min(times), max(times)) if times else (0.0, 1.0)
+        span = max(last - first, 1e-6)
+        colors = []
+        for i in range(GRADIENT_SAMPLES):
+            x = min(max((i / float(GRADIENT_SAMPLES - 1) - first) / span, 0.0), 1.0) * (count - 1)
+            a = min(int(x), count - 2)
+            f = x - a
+            colors.extend(round(float(lut[a * 4 + c] * (1.0 - f) + lut[a * 4 + 4 + c] * f), 5) for c in range(4))
+        found.append({"param": param, "source": source, "colors": colors})
+        note("INFERRED", emname + ": the material texture " + param + " is the colour curve " + source + " in Unreal, so it is baked into a gradient texture")
+    return found
+
+
 def renderer_spec(folder, emname, rtype_name, rp, show_tagged=False):
     import NiagaraPorter
     rp = Read(rp)
@@ -911,6 +946,7 @@ def scripted_emitter_spec(loader, system, em, seconds):
             if rs.get("hidden"):
                 continue
             rs["srcIndex"] = src_index
+            rs["materialGradients"] = gradient_overrides(system, name, props)
             if rs["type"] == "Mesh" and len(rs.get("meshes") or []) > 1:
                 # Unreal draws a mesh by the particle's mesh index; with no such attribute every particle is index 0
                 have = getattr(getattr(emitter, "layout", None), "vars", None)

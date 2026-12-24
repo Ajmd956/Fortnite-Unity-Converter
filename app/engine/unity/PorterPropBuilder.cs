@@ -2911,6 +2911,7 @@ public static partial class PorterPropBuilder
             }
         }
         ApplyVectorOverrides(pr, rend, name);
+        ApplyGradientOverrides(pr, rend, name);
         if (!rend.ContainsKey("materialScalars") || rend["materialScalars"] == null) return;
         var scalars = D(rend["materialScalars"]);
         if (scalars.Count == 0) return;
@@ -2943,6 +2944,77 @@ public static partial class PorterPropBuilder
             }
         }
         if (changed) pr.sharedMaterials = mats;
+    }
+
+    static void ApplyGradientOverrides(ParticleSystemRenderer pr, Dictionary<string, object> rend, string name)
+    {
+        if (!rend.ContainsKey("materialGradients") || rend["materialGradients"] == null) return;
+        var gradients = L(rend["materialGradients"]);
+        if (gradients.Count == 0) return;
+        var mats = pr.sharedMaterials;
+        string ownTail = "_" + Safe(currentBlueprint) + "_" + Safe(name);
+        bool changed = false;
+        foreach (var entry in gradients)
+        {
+            var gradient = D(entry);
+            string param = S(gradient["param"]);
+            var colors = L(gradient["colors"]);
+            bool applied = false;
+            for (int i = 0; i < mats.Length; i++)
+            {
+                var m = mats[i];
+                if (m == null) continue;
+                string prop = TextureProperty(m.shader, param);
+                if (prop == null || !m.HasProperty(prop)) continue;
+                var target = (m.name.EndsWith(ownTail) || m.name.EndsWith(ownTail + "_params")) ? m : ScalarCopy(m, name);
+                target.SetTexture(prop, GradientTexture(colors, specFolder + "/Gradients/" + Safe(currentBlueprint) + "_" + Safe(name) + "_" + Safe(param) + ".asset"));
+                EditorUtility.SetDirty(target);
+                mats[i] = target;
+                changed = applied = true;
+                log.Add("APPLIED " + name + ": colour curve baked into " + prop + " on " + target.name);
+            }
+            if (!applied) log.Add("CHECK " + name + ": no material has the texture parameter '" + param + "' that Unreal fills from a colour curve");
+        }
+        if (changed) pr.sharedMaterials = mats;
+    }
+
+    static string TextureProperty(Shader shader, string param)
+    {
+        string shaderPath = AssetDatabase.GetAssetPath(shader);
+        if (string.IsNullOrEmpty(shaderPath)) return null;
+        string manifestPath = Path.ChangeExtension(shaderPath, ".textures.json");
+        if (!File.Exists(manifestPath)) return null;
+        var manifest = D(PorterMiniJson.Parse(File.ReadAllText(manifestPath)));
+        if (manifest == null || !manifest.ContainsKey("textureSources") || !manifest.ContainsKey("textures")) return null;
+        foreach (var item in L(manifest["textureSources"]))
+        {
+            var source = D(item);
+            if (S(source["param"]) != param) continue;
+            foreach (var texture in D(manifest["textures"]))
+                if (S(texture.Value) == S(source["used"])) return texture.Key;
+        }
+        return null;
+    }
+
+    static Texture2D GradientTexture(List<object> colors, string path)
+    {
+        var tex = new Texture2D(colors.Count / 4, 1, TextureFormat.RGBAHalf, false, true);
+        tex.wrapMode = TextureWrapMode.Clamp;
+        for (int i = 0; i < tex.width; i++)
+            tex.SetPixel(i, 0, new Color((float)N(colors[i * 4], 0), (float)N(colors[i * 4 + 1], 0), (float)N(colors[i * 4 + 2], 0), (float)N(colors[i * 4 + 3], 0)));
+        tex.Apply(false, false);
+        Directory.CreateDirectory(Path.GetDirectoryName(path));
+        AssetDatabase.Refresh();
+        var existing = AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+        if (existing != null)
+        {
+            tex.name = existing.name;
+            EditorUtility.CopySerialized(tex, existing);
+            UnityEngine.Object.DestroyImmediate(tex);
+            return existing;
+        }
+        AssetDatabase.CreateAsset(tex, path);
+        return tex;
     }
 
     static void ApplyVectorOverrides(ParticleSystemRenderer pr, Dictionary<string, object> rend, string name)
