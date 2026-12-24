@@ -3114,6 +3114,38 @@ WPO_TOKENS = (
 )
 
 
+def _without_cross(expr):
+    """The expression with every cross(...) call removed, brackets matched."""
+    while True:
+        m = re.search(r"\bcross\(", expr)
+        if not m:
+            return expr
+        depth, i = 1, m.end()
+        while i < len(expr) and depth:
+            depth += {"(": 1, ")": -1}.get(expr[i], 0)
+            i += 1
+        expr = expr[:m.start()] + "0" + expr[i:]
+
+
+def camera_scaled_offset(vs_body, result):
+    """True when the offset is a distance from or towards the camera, which the object's size must not multiply.
+    A cross product with the view direction points sideways: that is the width of a camera-facing line, which has to
+    grow with the object, so the camera does not carry through cross()."""
+    camera = set(["_WorldSpaceCameraPos"])
+
+    def uses_camera(expr):
+        return any(n in camera for n in re.findall(r"\b[A-Za-z_]\w*\b", _without_cross(expr)))
+
+    for line in vs_body:
+        m = re.match(r"\s*(?:[A-Za-z]\w*\s+)?([A-Za-z_]\w*)(?:\.\w+)?\s*[-+*/]?=(?!=)\s*(.*);", line)
+        if m:
+            if uses_camera(m.group(2)):
+                camera.add(m.group(1))
+        elif "_WorldSpaceCameraPos" in line:
+            return True
+    return uses_camera(result)
+
+
 def wpo_trace(tr, g, wpo, vs_body, via_attrs, pin_ref, attrs, warn_from):
     """What feeds World Position Offset, for the converter log. Everything here is read from the graph structure or from the
     vertex-stage code the converter emitted; nothing is inferred. Returns a dict with a ready-to-print 'lines' list."""
@@ -3287,7 +3319,7 @@ def build(src, entry, name, graph_path, blend=None, two_sided=None):
     has_wpo = not (wpo.const and wpo.e.replace(" ", "").replace("0.0,", "").replace("0.0", "").replace("float3()", "") in ("", "float3()"))
     # An offset that follows the camera is a distance in world units (CameraOffset), so the object's scale must not
     # multiply it: a sphere scaled 12x was pulled 12 times too far, which changed its pattern with the viewing side
-    camera_wpo = has_wpo and "_WorldSpaceCameraPos" in "\n".join(vs_body) + wpo.e
+    camera_wpo = has_wpo and camera_scaled_offset(vs_body, wpo.e)
     tr.wpo_report = wpo_trace(tr, g, wpo, vs_body, use_attrs, pin_attr("WorldPositionOffset"), attrs if use_attrs else None, warn_from)
     tr.mode = "ps"
     tr.bodies["ps"] = ps_body
@@ -3825,6 +3857,72 @@ _PORTER_HAZE = """$1
             float fixRad = max(14.0 * fixS, 0.001);
             float fixFront = step(distance(IN.worldPos, _WorldSpaceCameraPos), fixT + 1.0) * step(-1.0, fixP.y);
             o.Alpha *= lerp(1.0, max(smoothstep(fixRad * 0.7, fixRad * 1.1, length(fixP)), _FixFrontHaze), fixFront);"""
+
+
+_BRIGHT_HELPER = """float _PorterBrightColors;
+        float3 PorterBright(float3 c)
+        {
+            float peak = max(c.r, max(c.g, c.b));
+            if (_PorterBrightColors < 0.5 || peak <= 0.8)
+                return c;
+        #ifdef UNITY_COLORSPACE_GAMMA
+            c = GammaToLinearSpace(c);
+            peak = max(c.r, max(c.g, c.b));
+        #endif
+            float3 v = mul(float3x3(0.59719, 0.35458, 0.04823, 0.07600, 0.90834, 0.01566, 0.02840, 0.13383, 0.83777), c);
+            v = (v * (v + 0.0245786) - 0.000090537) / (v * (0.983729 * v + 0.4329510) + 0.238081);
+            float3 film = saturate(mul(float3x3(1.60475, -0.53108, -0.07367, -0.10208, 1.10813, -0.00605, -0.00327, -0.07276, 1.07602), v));
+            float3 o = lerp(saturate(c), film, smoothstep(0.8, 2.0, peak));
+        #ifdef UNITY_COLORSPACE_GAMMA
+            o = LinearToGammaSpace(o);
+        #endif
+            return o;
+        }
+"""
+
+
+def bright_colors_text(t):
+    """Unreal rolls very bright colours off towards cream and white with its tonemapper. Without one Unity cuts red,
+    green and blue off separately, which turns orange into pure yellow and fills glows with white, so the shader does
+    the roll-off itself. A see-through unlit surface is rolled off after its opacity is applied, as Unreal does."""
+    start = t.find("void surf(")
+    end = t.find("ENDCG", start)
+    if start < 0 or end < 0 or "PorterFilm(" in t or "PorterBright(" in t:
+        return t
+    surf = t[start:end]
+    emit = re.findall(r"o\.Emission\s*=\s*(.*?);", surf)
+    if not emit or all(e in ("0.0", "0") for e in emit) or "Blend DstColor" in t:
+        return t
+    nl = "\r\n" if "\r\n" in t else "\n"
+    close = surf.rfind("}")
+    line = "o.Emission = PorterBright(o.Emission);"
+    unlit = "SurfaceOutputStandard" not in surf
+    fade = "Blend SrcAlpha OneMinusSrcAlpha" in t and " alpha:fade " in t
+    if unlit and fade:
+        t = t.replace("Blend SrcAlpha OneMinusSrcAlpha", "Blend One OneMinusSrcAlpha", 1).replace(" alpha:fade ", " alpha:premul ", 1)
+        start = t.find("void surf(")
+        end = t.find("ENDCG", start)
+        surf = t[start:end]
+        close = surf.rfind("}")
+        line = "o.Emission = PorterBright(o.Emission * saturate(o.Alpha));"
+    t = t[:start] + surf[:close].rstrip(" ") + "    " + line + nl + "        " + surf[close:] + t[end:]
+    i = t.index("struct Input")
+    t = t[:i] + _BRIGHT_HELPER.replace("\n", nl) + nl + "        " + t[i:]
+    props = re.search(r"\r?\n[ \t]*\}[ \t]*\r?\n[ \t]*SubShader", t)
+    toggle = nl + "        [Header(Rendering)]" + nl + '        [Toggle] _PorterBrightColors ("Fix Bright Colors", Float) = 1'
+    return t[:props.start()] + toggle + t[props.start():]
+
+
+def porter_bright_colors(folder, shader_name):
+    path = os.path.join(folder, shader_name + ".shader")
+    if not os.path.isfile(path):
+        return
+    with open(path, encoding="utf-8", newline="") as fh:
+        old = fh.read()
+    new = bright_colors_text(old)
+    if new != old:
+        with open(path, "w", encoding="utf-8", newline="") as fh:
+            fh.write(new)
 
 
 def porter_prop_fixes(folder, shader_name):
@@ -4599,6 +4697,7 @@ def convert(src, material=None, graph=None, entry_file=None, name=None, out=".",
     apply_texture_tints(folder, shader_name, tr)
     porter_runtime_fixes(folder, shader_name)
     porter_prop_fixes(folder, shader_name)
+    porter_bright_colors(folder, shader_name)
     for w in low_res_texture_warnings(tr, tex_info):
         tr.warn(w)
         print("  low-res texture: %s" % w)

@@ -415,7 +415,7 @@ public static partial class PorterPropBuilder
         {
             var part = new Dictionary<string, object>(r);
             part["materials"] = new List<object> { mats[Mathf.Min(k, mats.Count - 1)] };
-            part["submesh"] = k;
+            part["submesh"] = (double)k; // N() only reads doubles: a boxed int came back as 0, so every system drew part 1
             part.Remove("meshes");
             list.Add(part);
         }

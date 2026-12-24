@@ -1,4 +1,8 @@
 ## Version 3
+- Particles: the second material of a particle mesh is drawn again (both copies were drawing the first part). Convert again
+- Materials: very bright colours no longer turn pure yellow or blinding white without post-processing (new Fix Bright Colors checkbox, on by default). Reconvert and make a new material
+- Materials: camera-facing lines such as lightning keep their width when the effect is scaled. Reconvert and make a new material
+- Particles: Fix Assets no longer resizes particles that have random sizes
 - Materials: removed the Unreal Tonemap checkbox, which did nothing useful. Reconvert and make a new material to drop it
 - Meshes: a mesh with one UV set now gets it as the second set too, as Unreal does, so layers that tile on the second set are no longer flat. Convert again
 - Materials: a circle mask (SphereMask) with something wired into Hardness was read 100 times too soft, so thin rings came out as wide glows. Reconvert and make a new material

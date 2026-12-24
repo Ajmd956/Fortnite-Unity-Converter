@@ -46,6 +46,11 @@ public class PorterParticleFix
                     foreach (var member in family)
                         if (Set(member, set[2], set[3])) { changed = true; if (member == ps) fixedLog.AppendLine(ps.name + ": " + set[2] + " set to " + set[3] + ", as in Unreal"); }
                 if (want.Count == 0) { skipped.AppendLine(ps.name + ": no Unreal measurement for it"); continue; }
+                if (RandomSize(ps))
+                {
+                    foreach (var w in want) w.size = null;
+                    skipped.AppendLine(ps.name + ": sizes left as converted, because each particle has its own random size and the few alive at one moment cannot show what the size should be");
+                }
                 bool autoSeed = ps.useAutoRandomSeed; uint seed = ps.randomSeed; ps.useAutoRandomSeed = false;
                 var best = Errors(ps, want);
                 // Things no multiplier can change, because there is nothing there to multiply
@@ -105,6 +110,17 @@ public class PorterParticleFix
         }
         catch (Exception ex) { left.AppendLine("The fix stopped: " + ex.Message); }
         File.WriteAllText("PorterParticleFix.txt", "FIXED (in the _Fixed prefab; original unchanged)\n" + (fixedLog.Length > 0 ? fixedLog.ToString() : "nothing\n") + "\nSTILL DIFFERENT\n" + left + "\nSKIPPED\n" + skipped);
+    }
+
+    static bool RandomSize(PS ps)
+    {
+        var m = ps.main;
+        return m.startSize3D ? Varies(m.startSizeX) || Varies(m.startSizeY) || Varies(m.startSizeZ) : Varies(m.startSize);
+    }
+
+    static bool Varies(PS.MinMaxCurve c)
+    {
+        return c.mode == ParticleSystemCurveMode.TwoConstants && Mathf.Abs(c.constantMax - c.constantMin) > 0.05f * Mathf.Abs(c.constantMax);
     }
 
     static bool Set(PS p, string what, string value)
