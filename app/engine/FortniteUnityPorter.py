@@ -1416,6 +1416,14 @@ class Translator:
                 return self.normal_world
         return self.face_normal("normalize(WorldNormalVector(IN, float3(0.0, 0.0, 1.0)) + 0.000001).xzy")
 
+    def vertex_normal(self):
+        """Unreal's vertex normal is NOT turned around on back faces (materials multiply it by TwoSidedSign themselves)
+        and carries no normal map. Turning it here as well flipped it twice, and back faces faded away with Fresnel."""
+        self.uses.add("wnrm")
+        if self.mode == "vs":
+            return self.tmp("normalize(UnityObjectToWorldNormal(vnrm)).xzy", 3)
+        return self.tmp("normalize(WorldNormalVector(IN, float3(0.0, 0.0, 1.0)) + 0.000001).xzy", 3)
+
     def face_normal(self, expr):
         """Unreal turns the normal of a back face toward the camera. Without that, Fresnel on a two-sided surface (or seen
         from inside a sphere) reads as fully grazing, and the effect vanishes or floods from those angles."""
@@ -1874,8 +1882,10 @@ class Translator:
         if t == "LocalPosition":
             self.uses.add("opos")
             return self.local_pos()
-        if t in ("PixelNormalWS", "VertexNormalWS"):
+        if t == "PixelNormalWS":
             return self.pixel_normal()
+        if t == "VertexNormalWS":
+            return self.vertex_normal()
         if t == "ReflectionVectorWS":
             n, c = self.pixel_normal(), self.camera_vector()
             return self.tmp("reflect(-%s, %s)" % (c.e, n.e), 3)

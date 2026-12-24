@@ -361,7 +361,11 @@ public static partial class PorterPropBuilder
             rl.Add(all[i]);
         }
         if (all.Count > 0 && rl.Count == 0) return;
-        if (rl.Count != all.Count)
+        var parts = new List<object>();
+        foreach (var ro in rl) parts.AddRange(SplitMeshParts(D(ro), S(e["name"])));
+        bool split = parts.Count != rl.Count;
+        rl = parts;
+        if (split || rl.Count != all.Count)
         {
             e = new Dictionary<string, object>(e);
             e["renderers"] = rl;
@@ -389,6 +393,82 @@ public static partial class PorterPropBuilder
             BuildEmitterOne(parent, copy, awake, seed);
         }
         log.Add("UNVERIFIED " + baseName + ": Unity draws one renderer per Particle System, so its " + picks.Count + " renderers became " + picks.Count + " separate objects with identical settings and the same random seed; per-particle random values stay in step only as far as Unity's seeded randomness does");
+    }
+
+    // A Unity particle renderer keeps its second material slot for trails, so a mesh with several materials cannot be drawn by
+    // one system. Each material's part of the mesh becomes its own system (same settings and random seed).
+    static List<object> SplitMeshParts(Dictionary<string, object> r, string name)
+    {
+        var one = new List<object> { r };
+        if (S(r["type"]) != "Mesh" || !r.ContainsKey("materials") || r["materials"] == null) return one;
+        string facing = r.ContainsKey("facing") ? S(r["facing"]) : "Default";
+        if (facing == "CameraPosition" || facing == "CameraPlane" || facing == "Velocity") return one;
+        string meshName = S(r["mesh"]);
+        if (r.ContainsKey("meshes") && r["meshes"] != null)
+            foreach (var mo in L(r["meshes"]))
+                if (!string.IsNullOrEmpty(S(mo)) && S(mo) != meshName) return one;
+        var mats = L(r["materials"]);
+        var mesh = FindMesh(meshName);
+        if (mesh == null || mats.Count < 2 || mesh.subMeshCount < 2) return one;
+        var list = new List<object>();
+        for (int k = 0; k < mesh.subMeshCount; k++)
+        {
+            var part = new Dictionary<string, object>(r);
+            part["materials"] = new List<object> { mats[Mathf.Min(k, mats.Count - 1)] };
+            part["submesh"] = k;
+            part.Remove("meshes");
+            list.Add(part);
+        }
+        log.Add("APPLIED " + name + ": mesh '" + meshName + "' has " + mesh.subMeshCount + " material parts; each is drawn by its own particle system, because Unity's particle renderer keeps the second material slot for trails");
+        return list;
+    }
+
+    // A copy of one material part of a mesh, holding only that part's vertices
+    static Mesh SubMeshOnly(Mesh src, string meshName, int part)
+    {
+        try
+        {
+            string dir = specFolder + "/ParticleMeshes";
+            if (!AssetDatabase.IsValidFolder(dir)) AssetDatabase.CreateFolder(specFolder, "ParticleMeshes");
+            string assetName = Safe(meshName) + "_part" + (part + 1);
+            string path = dir + "/" + assetName + ".asset";
+            var tris = src.GetTriangles(part);
+            var map = new Dictionary<int, int>();
+            var used = new List<int>();
+            for (int i = 0; i < tris.Length; i++)
+            {
+                int to;
+                if (!map.TryGetValue(tris[i], out to)) { to = used.Count; map[tris[i]] = to; used.Add(tris[i]); }
+                tris[i] = to;
+            }
+            if (used.Count == 0) return null;
+            var existing = AssetDatabase.LoadAssetAtPath<Mesh>(path);
+            var m = existing != null ? existing : new Mesh();
+            m.Clear();
+            m.name = assetName;
+            m.indexFormat = src.indexFormat;
+            var v = src.vertices; var n = src.normals; var t = src.tangents; var c = src.colors32;
+            m.vertices = used.ConvertAll(i => v[i]).ToArray();
+            if (n.Length == v.Length) m.normals = used.ConvertAll(i => n[i]).ToArray();
+            if (t.Length == v.Length) m.tangents = used.ConvertAll(i => t[i]).ToArray();
+            if (c.Length == v.Length) m.colors32 = used.ConvertAll(i => c[i]).ToArray();
+            for (int ch = 0; ch < 8; ch++)
+            {
+                var uvs = new List<Vector4>();
+                src.GetUVs(ch, uvs);
+                if (uvs.Count == v.Length) m.SetUVs(ch, used.ConvertAll(i => uvs[i]));
+            }
+            m.SetTriangles(tris, 0);
+            m.RecalculateBounds();
+            if (existing == null) AssetDatabase.CreateAsset(m, path);
+            else EditorUtility.SetDirty(m);
+            return m;
+        }
+        catch (Exception ex)
+        {
+            log.Add("CHECK could not copy part " + (part + 1) + " of mesh '" + meshName + "': " + ex.Message);
+            return null;
+        }
     }
 
     // Fraction of a very long particle life that Unreal's real curves run over; the last value is held after it (particles that never die in Unreal)
@@ -1802,6 +1882,12 @@ public static partial class PorterPropBuilder
         string meshName = S(r["mesh"]);
         var mesh = FindMesh(meshName);
         if (mesh == null) Miss("mesh", meshName, meshWhy);
+        else if (r.ContainsKey("submesh"))
+        {
+            int part = (int)N(r["submesh"], 0);
+            var cut = SubMeshOnly(mesh, meshName, part);
+            if (cut != null) { mesh = cut; meshName += "_part" + (part + 1); }
+        }
         string facing = r.ContainsKey("facing") ? S(r["facing"]) : "Default";
         bool faced = facing == "CameraPosition" || facing == "CameraPlane" || facing == "Velocity";
         Vector3 ms = r.ContainsKey("meshScale") && r["meshScale"] != null ? P(V3(r["meshScale"])) : Vector3.one;
@@ -2488,9 +2574,105 @@ public static partial class PorterPropBuilder
                 DescribeSystem(ps, n);
                 DescribeRenderer(ps.GetComponent<ParticleSystemRenderer>(), n);
                 MeasureSystem(ps, n);
+                DrawTest(ps, n);
             }
             catch (Exception ex) { log.Add("DIAG " + n + ": could not be inspected, " + ex.GetType().Name + ": " + ex.Message); }
         }
+    }
+
+    // Renders one emitter alone and counts the pixels it changes, so "it does not show up" is measured inside Unity.
+    static void DrawTest(ParticleSystem ps, string n)
+    {
+        var pr = ps.GetComponent<ParticleSystemRenderer>();
+        if (pr == null) return;
+        if (pr.renderMode == ParticleSystemRenderMode.None && !ps.trails.enabled)
+        {
+            var lights = ps.lights;
+            log.Add("DRAW " + n + ": nothing to see by itself" + (lights.enabled && lights.light != null ? ", it is a light with a range of " + (lights.light.range * lights.range.constant).ToString("0.##") + " m that only lights surfaces inside that range" : ""));
+            return;
+        }
+        if (!ps.gameObject.activeInHierarchy || SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null) return;
+        foreach (var mat in pr.sharedMaterials)
+        {
+            if (mat == null || mat.shader == null) continue;
+            foreach (var msg in ShaderUtil.GetShaderMessages(mat.shader))
+                if (msg.severity.ToString() == "Error") { log.Add("DRAW " + n + ": SHADER ERROR in " + mat.shader.name + ": " + msg.message); break; }
+        }
+        int layer = ps.gameObject.layer;
+        bool async = ShaderUtil.allowAsyncCompilation;
+        var camObject = new GameObject("PorterDrawTest") { hideFlags = HideFlags.HideAndDontSave };
+        var target = new RenderTexture(256, 256, 24);
+        var picture = new Texture2D(256, 256, TextureFormat.RGB24, false);
+        var own = pr.sharedMaterials;
+        Material plain = null;
+        try
+        {
+            ShaderUtil.allowAsyncCompilation = false;
+            ps.gameObject.layer = 31;
+            var cam = camObject.AddComponent<Camera>();
+            cam.enabled = false;
+            cam.cullingMask = 1 << 31;
+            cam.clearFlags = CameraClearFlags.SolidColor;
+            cam.backgroundColor = new Color(0.25f, 0.25f, 0.25f, 1f);
+            cam.targetTexture = target;
+            cam.depthTextureMode = DepthTextureMode.Depth;
+            int drawn = DrawnPixels(ps, pr, cam, target, picture);
+            string text = "DRAW " + n + ": " + drawn + " pixels drawn with its own material";
+            if (drawn < 20)
+            {
+                plain = new Material(Shader.Find("Unlit/Color")) { color = Color.magenta };
+                var swap = new Material[own.Length];
+                for (int i = 0; i < swap.Length; i++) swap[i] = plain;
+                pr.sharedMaterials = swap;
+                int bare = DrawnPixels(ps, pr, cam, target, picture);
+                text += ", " + bare + " with a plain material: " + (bare >= 20 ? "INVISIBLE because of its SHADER or colour" : "INVISIBLE because of the particle system or mesh, not the shader");
+            }
+            log.Add(text);
+        }
+        catch (Exception ex) { log.Add("DRAW " + n + ": could not be tested, " + ex.GetType().Name + ": " + ex.Message); }
+        finally
+        {
+            pr.sharedMaterials = own;
+            ps.gameObject.layer = layer;
+            ShaderUtil.allowAsyncCompilation = async;
+            ps.Stop(false, ParticleSystemStopBehavior.StopEmittingAndClear);
+            RenderTexture.active = null;
+            UnityEngine.Object.DestroyImmediate(camObject);
+            UnityEngine.Object.DestroyImmediate(target);
+            UnityEngine.Object.DestroyImmediate(picture);
+            if (plain != null) UnityEngine.Object.DestroyImmediate(plain);
+        }
+    }
+
+    // The most pixels that differ from the background, over a few times and view angles
+    static int DrawnPixels(ParticleSystem ps, ParticleSystemRenderer pr, Camera cam, RenderTexture target, Texture2D picture)
+    {
+        int best = 0;
+        foreach (float at in new float[] { 0.5f, 2f, 4f })
+        {
+            ps.Simulate(at, false, true);
+            if (ps.particleCount == 0) continue;
+            var bounds = pr.bounds;
+            float reach = Mathf.Max(0.1f, bounds.extents.magnitude);
+            foreach (float yaw in new float[] { 0f, 50f })
+            {
+                var turn = Quaternion.Euler(20f, yaw, 0f);
+                cam.transform.position = bounds.center - turn * Vector3.forward * reach * 2.5f;
+                cam.transform.rotation = turn;
+                cam.nearClipPlane = reach * 0.05f;
+                cam.farClipPlane = reach * 10f;
+                cam.Render();
+                RenderTexture.active = target;
+                picture.ReadPixels(new Rect(0, 0, target.width, target.height), 0, 0);
+                var pixels = picture.GetPixels32();
+                var back = pixels[0];
+                int count = 0;
+                foreach (var p in pixels)
+                    if (Mathf.Abs(p.r - back.r) + Mathf.Abs(p.g - back.g) + Mathf.Abs(p.b - back.b) > 6) count++;
+                best = Mathf.Max(best, count);
+            }
+        }
+        return best;
     }
 
     static string Show(ParticleSystem.MinMaxCurve c)
