@@ -5,7 +5,7 @@
 - Textures: High Quality compression for all except point-filtered ones
 - All pop-ups now share one look
 - Fetch Data errors now show as a corner card that closes by itself
-- Build.bat keeps the source folder unless run as "Build.bat clean", and its window shows each part's progress
+- Setup.exe replaces Build.bat, so no command window opens. It keeps the source folder unless run as "Setup.exe clean", and its window shows each part's progress
 - Particles: a material texture that Unreal fills from a colour curve (for example a Color Gradient) is now baked from that curve instead of keeping the material's own texture. Convert again
 - Particles: emitters whose random sizes bunch toward one end now keep Unreal's average size instead of averaging too large. Convert again
 - Particles: rebuilding now turns Scale Vertex back to the shader's setting on materials made by an older version

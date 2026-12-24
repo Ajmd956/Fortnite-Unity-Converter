@@ -469,7 +469,7 @@ function Run-Step($text, $from, $to, $expectSec, $cmdline) {
 $form.Show()
 Set-DarkTitleBar $form.Handle
 try {
-    [TaskbarProps]::Apply($form.Handle, 'FortniteUnityConverter.Setup', ('"' + (Join-Path $Root 'Build.bat') + '"'), ((Join-Path $App 'assets\icon.ico') + ',0'), $Name)
+    [TaskbarProps]::Apply($form.Handle, 'FortniteUnityConverter.Setup', ('"' + (Join-Path $Root 'Setup.exe') + '"'), ((Join-Path $App 'assets\icon.ico') + ',0'), $Name)
 } catch {}
 $form.Activate()
 [System.Windows.Forms.Application]::DoEvents()
@@ -478,8 +478,8 @@ $exitCode = 0
 try {
     $task.Text = 'Checking your computer...'
     Settle 3
-    if (-not (Test-Tool 'python --version')) { throw ('MSG:Python was not found on this computer.' + "`n`n" + 'Install it from python.org (tick "Add Python to PATH"), then run Build.bat again. Nothing was changed.') }
-    if (-not (Test-Tool 'npm --version'))    { throw ('MSG:Node.js was not found on this computer.' + "`n`n" + 'Install it from nodejs.org, then run Build.bat again. Nothing was changed.') }
+    if (-not (Test-Tool 'python --version')) { throw ('MSG:Python was not found on this computer.' + "`n`n" + 'Install it from python.org (tick "Add Python to PATH"), then run Setup.exe again. Nothing was changed.') }
+    if (-not (Test-Tool 'npm --version'))    { throw ('MSG:Node.js was not found on this computer.' + "`n`n" + 'Install it from nodejs.org, then run Setup.exe again. Nothing was changed.') }
 
     if (Test-Path -LiteralPath (Join-Path $App 'engine\bin')) { Remove-Item -LiteralPath (Join-Path $App 'engine\bin') -Recurse -Force }
 
@@ -540,7 +540,7 @@ try {
 
     if ($helperCode -ne 0) {
         if ($helperCode -eq 10) {
-            $why = "the .NET 10 SDK was not found. Install it from dotnet.microsoft.com, then extract the zip again and run Build.bat to add it."
+            $why = "the .NET 10 SDK was not found. Install it from dotnet.microsoft.com, then extract the zip again and run Setup.exe to add it."
         } else {
             $first = ''
             try { $first = [string](Select-String -LiteralPath $Log -Pattern ' error ' -SimpleMatch | Select-Object -First 1).Line } catch {}
@@ -585,8 +585,8 @@ catch {
 try { $form.Close() } catch {}
 if ($exitCode -eq 0 -and -not $Keep) {
     Set-Location -LiteralPath $Root
-    $bat = Join-Path $Root 'Build.bat'
-    $cmd = '/c ping -n 4 127.0.0.1 >nul & ie4uinit.exe -show >nul 2>&1 & rmdir /s /q "' + $App + '" & del /f /q "' + $bat + '"'
+    $setup = Join-Path $Root 'Setup.exe'
+    $cmd = '/c ping -n 4 127.0.0.1 >nul & ie4uinit.exe -show >nul 2>&1 & rmdir /s /q "' + $App + '" & del /f /q "' + $setup + '"'
     Start-Hidden $cmd $Root | Out-Null
 }
 exit $exitCode
