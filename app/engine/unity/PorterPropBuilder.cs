@@ -2617,6 +2617,7 @@ public static partial class PorterPropBuilder
             cam.targetTexture = target;
             cam.depthTextureMode = DepthTextureMode.Depth;
             int drawn = DrawnPixels(ps, pr, cam, target, picture);
+            if (drawn < 0) { log.Add("DRAW " + n + ": not tested, no particle was alive at any of the sampled times"); return; }
             string text = "DRAW " + n + ": " + drawn + " pixels drawn with its own material";
             if (drawn < 20)
             {
@@ -2647,8 +2648,8 @@ public static partial class PorterPropBuilder
     // The most pixels that differ from the background, over a few times and view angles
     static int DrawnPixels(ParticleSystem ps, ParticleSystemRenderer pr, Camera cam, RenderTexture target, Texture2D picture)
     {
-        int best = 0;
-        foreach (float at in new float[] { 0.5f, 2f, 4f })
+        int best = -1;     // stays -1 when there was never a particle to draw
+        foreach (float at in new float[] { 0.1f, 0.3f, 0.5f, 1f, 2f, 4f })
         {
             ps.Simulate(at, false, true);
             if (ps.particleCount == 0) continue;
