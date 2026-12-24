@@ -4503,7 +4503,7 @@ def convert_fallback(src, entry, material, name, out):
     with open(os.path.join(folder, shader_name + ".shader"), "w", encoding="utf-8") as fh:
         fh.write(add_shader_gui(text))
     importer_path = os.path.join(out, "Editor", "PorterTextureSetup.cs")
-    if not os.path.exists(importer_path):
+    if not os.path.exists(importer_path) or open(importer_path, encoding="utf-8").read() != IMPORTER_CS:
         os.makedirs(os.path.dirname(importer_path), exist_ok=True)
         open(importer_path, "w", encoding="utf-8").write(IMPORTER_CS)
     tex_info = {}
@@ -4674,7 +4674,7 @@ def convert(src, material=None, graph=None, entry_file=None, name=None, out=".",
         except OSError:
             pass
     importer_path = os.path.join(out, "Editor", "PorterTextureSetup.cs")
-    if not os.path.exists(importer_path):
+    if not os.path.exists(importer_path) or open(importer_path, encoding="utf-8").read() != IMPORTER_CS:
         os.makedirs(os.path.dirname(importer_path), exist_ok=True)
         open(importer_path, "w", encoding="utf-8").write(IMPORTER_CS)
     tex_info = {}
@@ -4928,14 +4928,11 @@ public class PorterTextureSetup : EditorWindow
             imp.filterMode = e.nearest ? FilterMode.Point : FilterMode.Trilinear;
             imp.anisoLevel = 8;
             imp.crunchedCompression = false;
-            imp.textureCompression = (long)e.width * e.height <= 512L * 512L
+            imp.textureCompression = e.nearest
                 ? TextureImporterCompression.Uncompressed
                 : TextureImporterCompression.CompressedHQ;
-            int side = e.stack ? 16384 : Mathf.Max(e.width, e.height);
-            if (side > 0)
-            {
-                imp.maxTextureSize = Mathf.Clamp(Mathf.NextPowerOfTwo(side), 32, 16384);
-            }
+            imp.maxTextureSize = e.stack ? 16384 : 2048;
+            imp.userData = PorterTextureAuto.Mark(imp.userData);
             imp.SaveAndReimport();
             if (target != null)
             {
@@ -5018,9 +5015,27 @@ public class PorterTextureAuto : AssetPostprocessor
         return map.TryGetValue(name, out e) ? e : null;
     }
 
-    static bool Apply(TextureImporter imp, E e)
+    const string Done = "porter2048";
+
+    public static string Mark(string data)
     {
+        if (string.IsNullOrEmpty(data)) return Done;
+        return data.Contains(Done) ? data : data + ";" + Done;
+    }
+
+    // Settings are applied once per texture, so later changes made by hand are kept. The menu item forces them again.
+    static bool Apply(TextureImporter imp, E e, bool force = false)
+    {
+        if (!force && imp.userData != null && imp.userData.Contains(Done))
+        {
+            return false;
+        }
         bool changed = false;
+        if (imp.userData != Mark(imp.userData))
+        {
+            imp.userData = Mark(imp.userData);
+            changed = true;
+        }
         // the converted shaders read every texture as 2D; a cube map import leaves its material slot empty
         if (imp.textureShape != TextureImporterShape.Texture2D)
         {
@@ -5064,7 +5079,7 @@ public class PorterTextureAuto : AssetPostprocessor
             imp.crunchedCompression = false;
             changed = true;
         }
-        TextureImporterCompression comp = (long)e.width * e.height <= 512L * 512L
+        TextureImporterCompression comp = e.nearest
             ? TextureImporterCompression.Uncompressed
             : TextureImporterCompression.CompressedHQ;
         if (imp.textureCompression != comp)
@@ -5072,15 +5087,11 @@ public class PorterTextureAuto : AssetPostprocessor
             imp.textureCompression = comp;
             changed = true;
         }
-        int side = e.stack ? 16384 : Mathf.Max(e.width, e.height);
-        if (side > 0)
+        int max = e.stack ? 16384 : 2048;
+        if (imp.maxTextureSize != max)
         {
-            int max = Mathf.Clamp(Mathf.NextPowerOfTwo(side), 32, 16384);
-            if (imp.maxTextureSize != max)
-            {
-                imp.maxTextureSize = max;
-                changed = true;
-            }
+            imp.maxTextureSize = max;
+            changed = true;
         }
         return changed;
     }
@@ -5113,14 +5124,24 @@ public class PorterTextureAuto : AssetPostprocessor
             if (p.EndsWith("textures.json"))
             {
                 map = null;
-                EditorApplication.delayCall += ApplyToProject;
+                EditorApplication.delayCall += ApplyNewTextures;
                 return;
             }
         }
     }
 
     [MenuItem("Tools/Porter Apply Texture Settings")]
-    static void ApplyToProject()
+    static void ForceApplyToProject()
+    {
+        ApplyToProject(true);
+    }
+
+    static void ApplyNewTextures()
+    {
+        ApplyToProject(false);
+    }
+
+    static void ApplyToProject(bool force)
     {
         Load();
         WarnColorSpace();
@@ -5135,7 +5156,7 @@ public class PorterTextureAuto : AssetPostprocessor
                     continue;
                 }
                 TextureImporter imp = AssetImporter.GetAtPath(p) as TextureImporter;
-                if (imp != null && Apply(imp, kv.Value))
+                if (imp != null && Apply(imp, kv.Value, force))
                 {
                     imp.SaveAndReimport();
                     count++;

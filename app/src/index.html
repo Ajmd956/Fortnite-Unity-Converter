@@ -709,6 +709,29 @@ textarea:focus,input[type=text]:focus{background:var(--input);}
 #updatedOverlay{background:#00001080;backdrop-filter:none;}
 #instOverlay{background:#00001080;backdrop-filter:none;}
 #confirmOverlay{background:#00001080;backdrop-filter:none;z-index:300;}
+.confirm-ico[hidden]{display:none;}
+#toasts{position:fixed;top:44px;right:12px;z-index:310;display:flex;flex-direction:column;gap:8px;width:360px;pointer-events:none;}
+.toast{pointer-events:auto;display:grid;grid-template-columns:20px 1fr 24px;gap:4px 8px;align-items:center;padding:12px;border-radius:16px;background:linear-gradient(var(--card),var(--card2));border:1px solid var(--border-hi);box-shadow:0 8px 24px #000a;}
+.toast svg{width:20px;height:20px;color:#ff5c6c;}
+.toast b{font-size:14px;font-weight:600;}
+.toast button{background:none;border:none;color:var(--muted);cursor:pointer;font-size:14px;width:24px;height:24px;padding:0;}
+.toast p{grid-column:1/-1;font-size:13px;line-height:1.45;color:var(--muted);}
+.overlay.danger .panel{width:400px;text-align:center;border-color:#ff5c6c66;}
+.overlay.danger .confirm-h{flex-direction:column;gap:14px;}
+.overlay.danger .confirm-ico{box-sizing:content-box;width:28px;height:28px;padding:14px;border-radius:50%;background:#ff5c6c22;color:#ff5c6c;}
+.overlay.danger .upd-btns{justify-content:center;}
+.overlay.danger .upd-btns .btn{flex:1;}
+.overlay.danger .btn.primary{background:#d93a4b;box-shadow:none;}
+.overlay.danger .btn.primary:hover{background:#e84a5b;box-shadow:none;}
+.overlay.danger .btn.primary:focus-visible{outline-color:#ff9aa4;}
+.rl-profile{background:var(--input);border-radius:12px;padding:12px 14px;margin-bottom:14px;}
+.rl-name{display:flex;justify-content:space-between;gap:12px;font-size:14px;font-weight:600;}
+.rl-name span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.rl-name span:last-child{flex:none;font-weight:400;color:var(--muted);}
+.rl-path{font-size:12px;color:var(--muted);margin-top:4px;overflow-wrap:anywhere;}
+.rl-list{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:13px;line-height:1.4;margin:0 2px 20px;}
+.rl-list dt{font-weight:600;}
+.rl-list dd{color:var(--muted);}
 .confirm-h{display:flex;align-items:center;gap:8px;}
 .confirm-ico{width:22px;height:22px;color:#c9a64a;flex:none;}
 .confirm-ico.info{color:var(--cyan);}
@@ -753,6 +776,11 @@ textarea:focus,input[type=text]:focus{background:var(--input);}
 .done-dg .dg-i{padding:1px 0;overflow-wrap:anywhere;}
 .done-dg .dg-f{margin-top:6px;font-size:11px;overflow-wrap:anywhere;}
 .done-item .name{flex:1;min-width:0;font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+#newsOverlay,#doneOverlay,#updateOverlay,#updatedOverlay,#confirmOverlay,#noticeOverlay,#expOverlay{background:#000010a6;backdrop-filter:blur(6px);}
+.overlay:not(#instOverlay) .panel{padding:24px;border-radius:20px;border:1px solid var(--border-hi);}
+.overlay:not(#instOverlay) .panel h2,.overlay .nw-ov-t{font-size:18px;font-weight:600;line-height:1.3;}
+.overlay:not(#instOverlay) .upd-btns{margin-top:4px;gap:10px;}
+.overlay:not(#instOverlay) .upd-btns .btn{height:36px;min-width:96px;justify-content:center;border-radius:18px;}
 
 #splash{
   position:fixed;inset:0;z-index:300;background:var(--bg);display:flex;flex-direction:column;
@@ -1375,7 +1403,7 @@ body:not([data-tab="files"]) #uefnBrowseBar{display:none;}
   <div class="panel">
     <div class="nw-ov-t" id="newsOvT"></div>
     <div class="nw-ov-b" id="newsOvB"></div>
-    <button class="btn" id="newsOvClose" style="width:100%;justify-content:center">Close</button>
+    <div class="upd-btns" style="margin-top:20px"><button class="btn primary" id="newsOvClose">Close</button></div>
   </div>
 </div>
 <div class="overlay" id="doneOverlay">
@@ -1384,14 +1412,17 @@ body:not([data-tab="files"]) #uefnBrowseBar{display:none;}
     <h2 id="doneTitle">Conversion finished</h2>
     <div class="done-sub" id="doneSub"></div>
     <div class="done-list" id="doneList"></div>
-    <button class="btn" id="doneClose" style="width:100%;justify-content:center">Close</button>
+    <div class="upd-btns"><button class="btn primary" id="doneClose">Done</button></div>
   </div>
 </div>
+
+<div id="toasts" aria-live="polite"></div>
 
 <div class="overlay" id="confirmOverlay">
   <div class="panel upd-panel">
     <h2 class="confirm-h"><svg id="confirmIcon" class="confirm-ico" viewBox="0 0 24 24" fill="currentColor" hidden><path d="M13,14H11V10H13M13,18H11V16H13M1,21H23L12,2L1,21Z"/></svg><span id="confirmTitle">Confirm</span></h2>
     <div class="upd-sub" id="confirmBody"></div>
+    <div id="confirmExtra" hidden></div>
     <div class="upd-btns">
       <button class="btn" id="confirmNo">Cancel</button>
       <button class="btn primary" id="confirmYes">OK</button>
@@ -2141,12 +2172,17 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('updateO
 let confirmDone = null
 function askConfirm(title, body, okText, warn) {
   if (confirmDone) confirmDone(false)
-  $('confirmIcon').hidden = !warn
+  const danger = okText === 'Delete'
+  $('confirmOverlay').classList.toggle('danger', danger)
+  $('confirmIcon').toggleAttribute('hidden', !warn && !danger)
+  $('confirmIcon').firstElementChild.setAttribute('d', danger ? 'M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z' : 'M13,14H11V10H13M13,18H11V16H13M1,21H23L12,2L1,21Z')
   $('confirmTitle').textContent = title
   $('confirmBody').textContent = body
+  $('confirmExtra').hidden = true
+  $('confirmExtra').textContent = ''
   $('confirmYes').textContent = okText || 'OK'
   $('confirmOverlay').classList.add('open')
-  $('confirmYes').focus()
+  $(danger ? 'confirmNo' : 'confirmYes').focus()
   return new Promise(resolve => { confirmDone = resolve })
 }
 function closeConfirm(answer) {
@@ -2161,7 +2197,7 @@ $('confirmOverlay').addEventListener('mousedown', e => { if (e.target === $('con
 document.addEventListener('keydown', e => {
   if (!$('confirmOverlay').classList.contains('open')) return
   if (e.key === 'Escape') { e.preventDefault(); closeConfirm(false) }
-  else if (e.key === 'Enter') { e.preventDefault(); closeConfirm(true) }
+  else if (e.key === 'Enter') { e.preventDefault(); closeConfirm(document.activeElement !== $('confirmNo')) }
 })
 
 let updWarned = false
@@ -2308,10 +2344,27 @@ function applyBuildLocks() {
 
 let noticeRetry = null
 
+// Short failures show in the corner and close by themselves, as in Fortnite Porting. Hovering keeps one open.
+function showToast(title, body) {
+  const card = document.createElement('div')
+  card.className = 'toast'
+  card.innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12,2C17.53,2 22,6.47 22,12C22,17.53 17.53,22 12,22C6.47,22 2,17.53 2,12C2,6.47 6.47,2 12,2M15.59,7L12,10.59L8.41,7L7,8.41L10.59,12L7,15.59L8.41,17L12,13.41L15.59,17L17,15.59L13.41,12L17,8.41L15.59,7Z"/></svg><b></b><button title="Close">&#10005;</button><p></p>'
+  card.querySelector('b').textContent = title
+  card.querySelector('p').textContent = body
+  let timer = null
+  const start = () => { timer = setTimeout(() => card.remove(), 6000) }
+  card.onmouseenter = () => clearTimeout(timer)
+  card.onmouseleave = start
+  card.querySelector('button').onclick = () => { clearTimeout(timer); card.remove() }
+  $('toasts').append(card)
+  start()
+}
+
 function showNotice(data) {
   noticeRetry = data.retry || (() => $('convertBtn').click())
   $('noticeIcon').classList.toggle('info', !!data.info)
-  $('noticeIconPath').setAttribute('d', data.info ? 'M11,9H13V7H11M12,20C7.59,20 4,16.41 4,12C4,7.59 7.59,4 12,4C16.41,4 20,7.59 20,12C20,16.41 16.41,20 12,20M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M11,17H13V11H11V17Z' : 'M13,14H11V10H13M13,18H11V16H13M1,21H23L12,2L1,21Z')
+  $('noticeOverlay').classList.toggle('danger', !data.info)
+  $('noticeIconPath').setAttribute('d', data.info ? 'M11,9H13V7H11M12,20C7.59,20 4,16.41 4,12C4,7.59 7.59,4 12,4C16.41,4 20,7.59 20,12C20,16.41 16.41,20 12,20M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M11,17H13V11H11V17Z' : 'M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z')
   $('noticeTitle').textContent = data.title
   $('noticeBody').textContent = data.body
   $('noticeRetry').hidden = !!data.noRetry
@@ -3645,14 +3698,14 @@ $('profFetch').onclick = async () => {
   const r = await window.api.profileFetchData(v)
   const c = curProf()
   if (!r || !r.ok || !c) {
-    showNotice({ title: 'Fetch Data', body: 'Failed to fetch data for ' + v, noRetry: true })
+    showToast('Fetch Data', 'Failed to fetch data for ' + v)
     $('profFetch').disabled = false
     return
   }
   c.mainKey = r.mainKey
   c.extraKeys = r.extraKeys.slice()
   if (r.mappingsError) {
-    showNotice({ title: 'Fetch Data', body: 'Failed to download mappings for ' + v + '. Some versions have no mapping file online. If you have one, pick it under Mappings File in this profile.', noRetry: true })
+    showToast('Fetch Data', 'Failed to download mappings for ' + v + '. Some versions have no mapping file online. If you have one, pick it under Mappings File in this profile.')
   } else if (r.mappingsFile) {
     c.mappingsFile = r.mappingsFile
     c.useMappingsFile = true
@@ -3717,9 +3770,30 @@ $('profAdd').onclick = async () => {
   profEdit = id
   paintProfiles()
 }
+function askReload() {
+  const p = profList().find(x => x.id === settings.activeProfile) || profList()[0] || {}
+  const answer = askConfirm('Reload installation?', 'The game files will be read again with this profile.', 'Reload')
+  const make = (tag, cls, text) => {
+    const el = document.createElement(tag)
+    if (cls) el.className = cls
+    if (text) el.textContent = text
+    return el
+  }
+  const card = make('div', 'rl-profile')
+  const name = make('div', 'rl-name')
+  const versions = { LatestInstalled: 'Latest (Installed)', LatestOnDemand: 'Latest (On-Demand)', Custom: 'Custom' }
+  name.append(make('span', '', p.profileName || 'Unnamed'), make('span', '', versions[p.fortniteVersion] || p.fortniteVersion || ''))
+  card.append(name)
+  if (p.archiveDirectory) card.append(make('div', 'rl-path', p.archiveDirectory))
+  const list = make('dl', 'rl-list')
+  list.append(make('dt', '', 'Resets'), make('dd', '', 'The file list and loaded file data'), make('dt', '', 'Stays'), make('dd', '', 'Your converted files and settings'))
+  $('confirmExtra').append(card, list)
+  $('confirmExtra').hidden = false
+  return answer
+}
 $('profReload').onclick = async () => {
   if (profReloading) return
-  if (!(await askConfirm('Reload Installation', 'Would you like to reload the installation session with the current profile settings? Loaded file data will be reset.', 'Reload'))) return
+  if (!(await askReload())) return
   profReloading = true
   paintProfiles()
   try {

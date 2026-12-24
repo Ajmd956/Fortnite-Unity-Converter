@@ -347,9 +347,10 @@ public static class PorterBlueprintSetup
                 continue;
             }
             TextureImporter importer = AssetImporter.GetAtPath(texPath) as TextureImporter;
-            if (importer != null)
+            if (importer != null && (importer.userData == null || !importer.userData.Contains("porter2048")))
             {
-                bool changed = false;
+                bool changed = true;
+                importer.userData = string.IsNullOrEmpty(importer.userData) ? "porter2048" : importer.userData + ";porter2048";
                 TextureImporterType want = e.normal ? TextureImporterType.NormalMap : TextureImporterType.Default;
                 if (importer.textureType != want) { importer.textureType = want; changed = true; }
                 if (!e.normal && e.srgb >= 0 && importer.sRGBTexture != (e.srgb == 1)) { importer.sRGBTexture = e.srgb == 1; changed = true; }
@@ -359,14 +360,10 @@ public static class PorterBlueprintSetup
                 if (importer.filterMode != wantFilter) { importer.filterMode = wantFilter; changed = true; }
                 if (importer.anisoLevel != 8) { importer.anisoLevel = 8; changed = true; }
                 if (importer.crunchedCompression) { importer.crunchedCompression = false; changed = true; }
-                TextureImporterCompression wantComp = (long)e.width * e.height <= 512L * 512L ? TextureImporterCompression.Uncompressed : TextureImporterCompression.CompressedHQ;
+                TextureImporterCompression wantComp = e.nearest ? TextureImporterCompression.Uncompressed : TextureImporterCompression.CompressedHQ;
                 if (importer.textureCompression != wantComp) { importer.textureCompression = wantComp; changed = true; }
-                int wantSide = e.stack ? 16384 : Mathf.Max(e.width, e.height);
-                if (wantSide > 0)
-                {
-                    int wantMax = Mathf.Clamp(Mathf.NextPowerOfTwo(wantSide), 32, 16384);
-                    if (importer.maxTextureSize != wantMax) { importer.maxTextureSize = wantMax; changed = true; }
-                }
+                int wantMax = e.stack ? 16384 : 2048;
+                if (importer.maxTextureSize != wantMax) { importer.maxTextureSize = wantMax; changed = true; }
                 if (changed) importer.SaveAndReimport();
             }
             Texture2D texture = AssetDatabase.LoadAssetAtPath<Texture2D>(texPath);

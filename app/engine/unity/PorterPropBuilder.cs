@@ -561,9 +561,9 @@ public static partial class PorterPropBuilder
         File.WriteAllText(shaderPath, MergeShaderText(a, b, "UEPort/Merged/" + tag));
         AssetDatabase.ImportAsset(shaderPath, ImportAssetOptions.ForceSynchronousImport);
         var shader = AssetDatabase.LoadAssetAtPath<Shader>(shaderPath);
-        if (shader == null)
+        if (shader == null || ShaderUtil.ShaderHasError(shader))
         {
-            log.Add("CHECK " + name + ": the merged shader did not import, so the second material is not drawn");
+            log.Add("CHECK " + name + ": the merged shader did not compile, so the second material is not drawn");
             return;
         }
 

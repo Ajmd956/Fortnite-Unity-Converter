@@ -258,7 +258,7 @@ function Show-Dialog($message, $primaryText, $secondaryText) {
 
 $form = New-Object System.Windows.Forms.Form
 $form.Text = $Name
-$form.ClientSize = New-Object System.Drawing.Size(560, 252)
+$form.ClientSize = New-Object System.Drawing.Size(560, 282)
 $form.StartPosition = 'CenterScreen'
 $form.FormBorderStyle = 'None'
 $form.BackColor = Col '#0D0C12'
@@ -339,8 +339,26 @@ $bar.Add_Paint({
 })
 $form.Controls.Add($bar)
 
-$note = New-Label 'Please do not close this window. It is doing the work.' 28 208 504 20 9 $reg '#686490'
+$parts = @{}
+$x = 28
+foreach ($part in @(@('engine', 'Engine'), @('helper', 'Files'), @('npm', 'Parts'), @('app', 'App'))) {
+    $l = New-Label ($part[1] + ': waiting') $x 206 126 20 9 $reg '#686490'
+    $l.Tag = $part[1]
+    $parts[$part[0]] = $l
+    $form.Controls.Add($l)
+    $x += 126
+}
+function Set-Part($key, $state, $color) {
+    $parts[$key].Text = $parts[$key].Tag + ': ' + $state
+    $parts[$key].ForeColor = Col $color
+}
+
+$note = New-Label 'Please do not close this window. It is doing the work.' 28 240 390 20 9 $reg '#686490'
 $form.Controls.Add($note)
+$clock = New-Label '0:00' 452 240 80 20 9 $reg '#686490'
+$clock.TextAlign = 'MiddleRight'
+$form.Controls.Add($clock)
+$script:Watch = [System.Diagnostics.Stopwatch]::StartNew()
 
 $form.Add_FormClosing({
     param($s, $e)
@@ -354,6 +372,8 @@ function Pump {
     if ([math]::Abs($d) -gt 0.05) { $script:Shown += $d * 0.12 } else { $script:Shown = $script:Target }
     $pct.Text = ('{0}%' -f [int][math]::Round($script:Shown))
     $bar.Invalidate()
+    $t = $script:Watch.Elapsed
+    $clock.Text = ('{0}:{1:00}' -f [int][math]::Floor($t.TotalMinutes), $t.Seconds)
     [System.Windows.Forms.Application]::DoEvents()
     Start-Sleep -Milliseconds 25
 }
@@ -409,6 +429,7 @@ function Invoke-Parallel($text, $from, $to, $expectSec, $jobs) {
         Set-Content -LiteralPath $jl -Value ''
         $proc = Start-Hidden ('/c (' + $j.Cmd + ') >> "' + $jl + '" 2>&1') $App
         $procs[$j.Name] = @{ P = $proc; Log = $jl }
+        Set-Part $j.Name 'building' '#E2DFF0'
     }
     $sw = [System.Diagnostics.Stopwatch]::StartNew()
     while ($true) {
@@ -420,12 +441,18 @@ function Invoke-Parallel($text, $from, $to, $expectSec, $jobs) {
         }
         $f = 1 - [math]::Exp(-$sw.Elapsed.TotalSeconds / $expectSec)
         $script:Target = $from + ($to - $from) * 0.92 * $f
+        foreach ($k in @($procs.Keys)) {
+            if ($procs[$k].P.HasExited) {
+                if ($procs[$k].P.ExitCode -eq 0) { Set-Part $k 'done' '#b27af9' } else { Set-Part $k 'failed' '#f5b942' }
+            }
+        }
         Pump
     }
     $codes = @{}
     foreach ($k in @($procs.Keys)) {
         $procs[$k].P.WaitForExit()
         $codes[$k] = $procs[$k].P.ExitCode
+        if ($codes[$k] -eq 0) { Set-Part $k 'done' '#b27af9' } else { Set-Part $k 'failed' '#f5b942' }
         Add-Content -LiteralPath $Log -Value ("`r`n=== " + $k + " ===")
         try { Add-Content -LiteralPath $Log -Value ([string](Get-Content -LiteralPath $procs[$k].Log -Raw)) } catch {}
         try { Remove-Item -LiteralPath $procs[$k].Log -Force } catch {}
@@ -475,7 +502,7 @@ try {
         @{ Name = 'engine'; Cmd = $pyCmd },
         @{ Name = 'helper'; Cmd = 'powershell -NoProfile -ExecutionPolicy Bypass -File helper\build-helper.ps1' }
     )
-    if (-not $npmCurrent) { $jobs += @{ Name = 'npm'; Cmd = $npmInstall } }
+    if (-not $npmCurrent) { $jobs += @{ Name = 'npm'; Cmd = $npmInstall } } else { Set-Part 'npm' 'done' '#b27af9' }
     $codes = Invoke-Parallel 'Building the engine, file browser and app parts... this can take a few minutes' 3 88 150 $jobs
     if ($codes['engine'] -ne 0) { throw 'FAIL: packaging the engine' }
     if (-not $npmCurrent) {
@@ -486,7 +513,9 @@ try {
     Settle 88
 
     if (Test-Path -LiteralPath (Join-Path $App 'dist')) { Remove-Item -LiteralPath (Join-Path $App 'dist') -Recurse -Force }
+    Set-Part 'app' 'building' '#E2DFF0'
     Run-Step 'Building the app... almost there' 88 98 60 'npm run pack'
+    Set-Part 'app' 'done' '#b27af9'
 
     $task.Text = 'Putting the finishing touches on...'
     $built = Join-Path $App ('dist\' + $Name + '.exe')
