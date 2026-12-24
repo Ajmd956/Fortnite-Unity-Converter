@@ -145,7 +145,7 @@ public class PorterParticleFix
         {
             var type = shape.shapeType; var scale = shape.scale; var turn = shape.rotation; var move = shape.position;
             shape.enabled = true; shape.shapeType = ParticleSystemShapeType.Box; shape.rotation = Vector3.zero; shape.position = Vector3.zero;
-            shape.scale = new Vector3(w.spread[0], w.spread[1], w.spread[2]);
+            shape.scale = new Vector3(Mathf.Max(w.spread[0], 0.001f), Mathf.Max(w.spread[1], 0.001f), Mathf.Max(w.spread[2], 0.001f));
             var e = Errors(ps, want);
             if (e.Sum() < best.Sum() * 0.95f) { best = e; made.Add("added a box spawn area (every particle started at one point)"); }
             else { shape.enabled = false; shape.shapeType = type; shape.scale = scale; shape.rotation = turn; shape.position = move; }

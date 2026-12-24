@@ -490,6 +490,7 @@ public static partial class PorterPropBuilder
         if (isMesh) FaceFlatMesh(ps, pr, name);
         if (!tendrilParticle) BuildRadialBirth(ps, mod, name);
         BuildOrbit(ps, mod, lmin, lmax, name);
+        NoFlatShape(ps);
         if (rends.Count > 0 && D(rends[0]).ContainsKey("castShadows") && B(D(rends[0])["castShadows"], false))
             pr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
         if (e.ContainsKey("unhandledModules") && L(e["unhandledModules"]).Count > 0)
@@ -687,6 +688,7 @@ public static partial class PorterPropBuilder
                 var curve = new AnimationCurve();
                 for (int i = 0; i < peaks.Length; i++) curve.AddKey(i / (float)(peaks.Length - 1), peaks[i] / top);
                 for (int i = 0; i < curve.length; i++) curve.SmoothTangents(i, 0f);
+                if (holdFrac < 0.999f) curve = Squeeze(curve, holdFrac, curve[curve.length - 1].value);
                 lights.intensity = new ParticleSystem.MinMaxCurve(1f, curve);
                 faded = true;
             }
@@ -842,7 +844,7 @@ public static partial class PorterPropBuilder
         Vector3 e = P(hi - lo) * CmToM;
         shape.shapeType = ParticleSystemShapeType.Box;
         shape.rotation = Vector3.zero;
-        shape.scale = new Vector3(Mathf.Abs(e.x), Mathf.Abs(e.y), Mathf.Abs(e.z));
+        shape.scale = new Vector3(Mathf.Max(Mathf.Abs(e.x), 0.001f), Mathf.Max(Mathf.Abs(e.y), 0.001f), Mathf.Max(Mathf.Abs(e.z), 0.001f));
         shape.position = c;
     }
 
@@ -1109,6 +1111,8 @@ public static partial class PorterPropBuilder
             var vol = ps.velocityOverLifetime;
             vol.enabled = true;
             vol.space = ParticleSystemSimulationSpace.Local;
+            float frac = HeldFraction(ps, life);
+            if (frac < 0.999f) c = Squeeze(c, frac, c[c.length - 1].value);
             vol.speedModifier = new ParticleSystem.MinMaxCurve(1f, c);
             log.Add("FIT " + name + ": speed over lifetime from the replay (x" + ((float)N(sp[sp.Count - 1], 1)).ToString("0.##") + " by the end of life) as Velocity over Lifetime's Speed Modifier");
         }
@@ -1153,6 +1157,12 @@ public static partial class PorterPropBuilder
                 {
                     cx.SmoothTangents(i, 0f); cy.SmoothTangents(i, 0f); cz.SmoothTangents(i, 0f);
                     hx.SmoothTangents(i, 0f); hy.SmoothTangents(i, 0f); hz.SmoothTangents(i, 0f);
+                }
+                float held = HeldFraction(ps, life);
+                if (held < 0.999f)
+                {
+                    cx = Squeeze(cx, held, 0f); cy = Squeeze(cy, held, 0f); cz = Squeeze(cz, held, 0f);
+                    hx = Squeeze(hx, held, 0f); hy = Squeeze(hy, held, 0f); hz = Squeeze(hz, held, 0f);
                 }
                 var f = ps.forceOverLifetime;
                 f.enabled = true;
@@ -1200,6 +1210,8 @@ public static partial class PorterPropBuilder
         var rol = ps.rotationOverLifetime;
         rol.enabled = true;
         rol.separateAxes = false;
+        float frac = HeldFraction(ps, life);
+        if (frac < 0.999f) c = Squeeze(c, frac, 0f);
         rol.z = new ParticleSystem.MinMaxCurve(1f, c);
         log.Add("FIT " + name + ": sprite rotation over its life from the replay (" + ((float)N(delta[n - 1], 0)).ToString("0.#") + " degrees turned by the end) as Rotation over Lifetime; the spin direction against Unreal's is not confirmed");
     }
@@ -2184,7 +2196,7 @@ public static partial class PorterPropBuilder
         bool hadNegative = false;
         for (int i = 0; i < steps; i++)
         {
-            float t = steps > 1 ? i / (float)(steps - 1) : 0f;
+            float t = steps > 1 ? i / (float)(steps - 1) * holdFrac : 0f;
             Color c = streamColor != null ? StreamCol(streamColor[i]) : (n > 0 ? Col(values[i]) : Color.white);
             float vr = start.r * c.r, vg = start.g * c.g, vb = start.b * c.b;
             if (vr < 0f || vg < 0f || vb < 0f) hadNegative = true;
@@ -2206,6 +2218,8 @@ public static partial class PorterPropBuilder
             ca.AddKey(new Keyframe(t, Mathf.Max(0f, start.a * c.a)));
             maxV = Mathf.Max(maxV, vr, vg, vb);
         }
+        if (steps > 1 && holdFrac < 0.999f)
+            foreach (var held in new[] { cr, cg, cb, ca }) held.AddKey(new Keyframe(1f, held[held.length - 1].value));
         if (hadNegative)
             log.Add("APPROX " + name + ": negative colour values (an averaging artefact of the replay) clamped to 0");
         if (rawPeak > StreamColourPeakCap)
@@ -2280,7 +2294,7 @@ public static partial class PorterPropBuilder
         {
             if (slot < 4)
             {
-                slotCurves[slot] = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.Linear(0f, 0f, 1f, 1f));
+                slotCurves[slot] = new ParticleSystem.MinMaxCurve(1f, holdFrac < 0.999f ? HeldAge(holdFrac) : AnimationCurve.Linear(0f, 0f, 1f, 1f));
                 ageSlot = slot;
                 slot++;
             }
@@ -2440,7 +2454,8 @@ public static partial class PorterPropBuilder
         {
             if (!m.HasProperty(prefix + j)) return;
             var key = m.GetVector(prefix + j);
-            key[comp] = curve.Evaluate(j / (CurveKeys - 1f), 0.5f);
+            // held particles: the age sent to the shader reaches 1 at holdFrac, so the stored keys cover that part only
+            key[comp] = curve.Evaluate(j / (CurveKeys - 1f) * (holdFrac < 0.999f ? holdFrac : 1f), 0.5f);
             m.SetVector(prefix + j, key);
         }
     }
@@ -2822,6 +2837,67 @@ public static partial class PorterPropBuilder
         return inst;
     }
 
+    // A curve timed for Unreal's short life, moved into the first `frac` of Unity's long one; `after` is its value from then on
+    static AnimationCurve Squeeze(AnimationCurve c, float frac, float after)
+    {
+        int n = c.length;
+        var keys = new Keyframe[n + 1];
+        for (int i = 0; i < n; i++)
+            keys[i] = new Keyframe(c[i].time * frac, c[i].value, c[i].inTangent / frac, c[i].outTangent / frac);
+        keys[n - 1].outTangent = (after - keys[n - 1].value) / (1f - keys[n - 1].time);
+        float step = keys[n - 1].value - after;
+        if (Mathf.Abs(step) > 1e-6f)
+        {
+            // drop to the held value right after the last real key instead of sliding there over the whole hour
+            var end = new Keyframe(keys[n - 1].time * 1.01f, after, 0f, 0f);
+            keys[n - 1].outTangent = -step / (end.time - keys[n - 1].time);
+            end.inTangent = keys[n - 1].outTangent;
+            var more = new Keyframe[n + 2];
+            for (int i = 0; i < n; i++) more[i] = keys[i];
+            more[n] = end;
+            more[n + 1] = new Keyframe(1f, after, 0f, 0f);
+            return new AnimationCurve(more);
+        }
+        keys[n] = new Keyframe(1f, after, 0f, 0f);
+        return new AnimationCurve(keys);
+    }
+
+    // The share of Unity's lifetime that `seconds` of Unreal motion takes, for particles that never die
+    static float HeldFraction(ParticleSystem ps, float seconds)
+    {
+        if (holdFrac >= 0.999f) return 1f;
+        float full = ps.main.startLifetime.constantMax;
+        return full > 0f && seconds < full ? seconds / full : holdFrac;
+    }
+
+    // Particle age as the shader sees it: 0 to 1 over the real life, then it stays at 1
+    static AnimationCurve HeldAge(float frac)
+    {
+        float s = 1f / frac;
+        return new AnimationCurve(new Keyframe(0f, 0f, s, s), new Keyframe(frac, 1f, s, 0f), new Keyframe(1f, 1f, 0f, 0f));
+    }
+
+    // Unity can draw nothing from a spawn shape with a side of exactly zero
+    static void NoFlatShape(ParticleSystem ps)
+    {
+        var shape = ps.shape;
+        if (!shape.enabled) return;
+        Vector3 s = shape.scale;
+        if (s.x == 0f) s.x = 0.001f;
+        if (s.y == 0f) s.y = 0.001f;
+        if (s.z == 0f) s.z = 0.001f;
+        shape.scale = s;
+    }
+
+    // The stretch after the last real key (particles that never die in Unreal) must stay level; smoothed tangents make it swell
+    static void FlatHold(AnimationCurve c)
+    {
+        int n = c.length;
+        if (holdFrac >= 0.999f || n < 2) return;
+        var last = c[n - 2]; last.outTangent = 0f; c.MoveKey(n - 2, last);
+        var end = c[n - 1]; end.inTangent = 0f; c.MoveKey(n - 1, end);
+    }
+
     static AnimationCurve CurveFrom(List<object> values, string comp)
     {
         var c = new AnimationCurve();
@@ -2833,6 +2909,7 @@ public static partial class PorterPropBuilder
         }
         if (n > 0 && holdFrac < 0.999f) c.AddKey(1f, (float)N(D(values[n - 1])[comp], 1));
         for (int i = 0; i < c.length; i++) c.SmoothTangents(i, 0f);
+        FlatHold(c);
         return c;
     }
 
@@ -2847,6 +2924,7 @@ public static partial class PorterPropBuilder
         }
         if (n > 0 && holdFrac < 0.999f) c.AddKey(1f, Mathf.Abs((float)N(D(values[n - 1])[comp], 1)));
         for (int i = 0; i < c.length; i++) c.SmoothTangents(i, 0f);
+        FlatHold(c);
         return c;
     }
 
