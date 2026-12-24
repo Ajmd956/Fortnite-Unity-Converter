@@ -168,6 +168,12 @@ public class PorterTextureAuto : AssetPostprocessor
     static bool Apply(TextureImporter imp, E e)
     {
         bool changed = false;
+        // the converted shaders read every texture as 2D; a cube map import leaves its material slot empty
+        if (imp.textureShape != TextureImporterShape.Texture2D)
+        {
+            imp.textureShape = TextureImporterShape.Texture2D;
+            changed = true;
+        }
         TextureImporterType type = e.normal ? TextureImporterType.NormalMap : TextureImporterType.Default;
         if (imp.textureType != type)
         {

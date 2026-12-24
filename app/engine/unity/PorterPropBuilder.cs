@@ -410,6 +410,14 @@ public static partial class PorterPropBuilder
         var mats = L(r["materials"]);
         var mesh = FindMesh(meshName);
         if (mesh == null || mats.Count < 2 || mesh.subMeshCount < 2) return one;
+        // two parts with converted shaders share one system: see MergeParts
+        if (mats.Count == 2 && CanMerge(mesh, FindMaterial(S(mats[0])), FindMaterial(S(mats[1]))))
+        {
+            var whole = new Dictionary<string, object>(r);
+            whole["mergeParts"] = true;
+            whole.Remove("meshes");
+            return new List<object> { whole };
+        }
         var list = new List<object>();
         for (int k = 0; k < mesh.subMeshCount; k++)
         {
@@ -421,6 +429,171 @@ public static partial class PorterPropBuilder
         }
         log.Add("APPLIED " + name + ": mesh '" + meshName + "' has " + mesh.subMeshCount + " material parts; each is drawn by its own particle system, because Unity's particle renderer keeps the second material slot for trails");
         return list;
+    }
+
+    // The source of a converted shader that MergeParts can join: one surface program with the converter's vertex function
+    static string ShaderSource(Material m)
+    {
+        if (m == null || m.shader == null) return null;
+        string path = AssetDatabase.GetAssetPath(m.shader);
+        if (string.IsNullOrEmpty(path) || !path.EndsWith(".shader") || !File.Exists(path)) return null;
+        string src = File.ReadAllText(path).Replace("\r\n", "\n");
+        int at = src.IndexOf("CGPROGRAM", StringComparison.Ordinal);
+        bool single = at >= 0 && src.IndexOf("CGPROGRAM", at + 9, StringComparison.Ordinal) < 0;
+        return single && src.Contains("void vert(inout appdata_porter v, out Input o)") ? src : null;
+    }
+
+    // Everything that can rule a merge out is checked before the emitter is built, so that it can still be split instead
+    static bool CanMerge(Mesh mesh, Material one, Material two)
+    {
+        string a = ShaderSource(one), b = ShaderSource(two);
+        if (a == null || b == null || mesh.subMeshCount != 2) return false;
+        // the first program draws first: a see-through first part would be painted over by a solid second part
+        const string seeThrough = "\"Queue\"=\"Transparent";
+        if (a.Contains(seeThrough) && !b.Contains(seeThrough)) return false;
+        var uv = new List<Vector4>();
+        mesh.GetUVs(0, uv);
+        foreach (var u in uv)
+            if (u.x < -4f || u.x >= 4f) return false;
+        var first = new HashSet<int>(mesh.GetTriangles(0));
+        foreach (int i in mesh.GetTriangles(1))
+            if (first.Contains(i)) return false;
+        return true;
+    }
+
+    // MERGE-TEXT-BEGIN
+    // Makes the vertex function draw only its own part: the part number rides in UV0.x in steps of 8
+    static string OnlyPart(string src, int part)
+    {
+        int at = src.IndexOf("void vert(inout appdata_porter v, out Input o)", StringComparison.Ordinal);
+        int open = src.IndexOf('{', at);
+        int depth = 0, close = -1;
+        for (int i = open; i < src.Length; i++)
+        {
+            if (src[i] == '{') depth++;
+            else if (src[i] == '}' && --depth == 0) { close = i; break; }
+        }
+        string head = "\n            float porterPart = floor((v.texcoord.x + 4.0) / 8.0);\n            v.texcoord.x -= porterPart * 8.0;";
+        string tail = "    if (abs(porterPart - " + part + ".0) > 0.5) v.vertex = float4(0.0, 0.0, 0.0, 1.0);\n        ";
+        return src.Substring(0, open + 1) + head + src.Substring(open + 1, close - open - 1) + tail + src.Substring(close);
+    }
+
+    // One shader with two surface programs. The second one's properties get the suffix _P2 so that each keeps its own values.
+    static string MergeShaderText(string first, string second, string shaderName)
+    {
+        first = OnlyPart(first, 0);
+        second = OnlyPart(second, 1);
+        var decl = new System.Text.RegularExpressions.Regex(@"^[ \t]*(?:\[[^\]\n]*\][ \t]*)*(_\w+)[ \t]*\(", System.Text.RegularExpressions.RegexOptions.Multiline);
+        int sub2 = second.IndexOf("SubShader", StringComparison.Ordinal);
+        var names = new List<string>();
+        foreach (System.Text.RegularExpressions.Match m in decl.Matches(second.Substring(0, sub2))) names.Add(m.Groups[1].Value);
+        foreach (var n in names)
+            second = System.Text.RegularExpressions.Regex.Replace(second,
+                @"(?<![A-Za-z0-9_])(sampler|uv|uv2)?(" + n + @")(?=(?:_ST|_TexelSize|_HDR)?(?![A-Za-z0-9_]))", "$1$2_P2");
+
+        // properties of the second shader
+        sub2 = second.IndexOf("SubShader", StringComparison.Ordinal);
+        int propOpen = second.IndexOf('{', second.IndexOf("Properties", StringComparison.Ordinal));
+        int propClose = second.LastIndexOf('}', sub2);
+        string props2 = second.Substring(propOpen + 1, propClose - propOpen - 1);
+
+        // render states and program of the second shader
+        int tags2 = second.IndexOf("Tags", sub2, StringComparison.Ordinal);
+        int tagsEnd2 = second.IndexOf('}', tags2) + 1;
+        int end2 = second.IndexOf("ENDCG", StringComparison.Ordinal) + 5;
+        string body2 = second.Substring(tagsEnd2, end2 - tagsEnd2);
+
+        int sub1 = first.IndexOf("SubShader", StringComparison.Ordinal);
+        int close1 = first.LastIndexOf('}', sub1);
+        first = first.Substring(0, close1) + props2 + first.Substring(close1);
+
+        // one material has one queue: the see-through part needs Transparent, or the sky is drawn over it
+        sub1 = first.IndexOf("SubShader", StringComparison.Ordinal);
+        int tags1 = first.IndexOf("Tags", sub1, StringComparison.Ordinal);
+        int tagsEnd1 = first.IndexOf('}', tags1) + 1;
+        string tagsText = second.Substring(tags2, tagsEnd2 - tags2);
+        first = first.Substring(0, tags1) + tagsText + first.Substring(tagsEnd1);
+
+        int end1 = first.IndexOf("ENDCG", StringComparison.Ordinal) + 5;
+        first = first.Substring(0, end1) + "\n\n        // second part of the mesh\n        Blend Off\n        ZWrite On" + body2 + first.Substring(end1);
+
+        int q = first.IndexOf('"');
+        return first.Substring(0, q + 1) + shaderName + first.Substring(first.IndexOf('"', q + 1));
+    }
+    // MERGE-TEXT-END
+
+    // A mesh with two materials on one Particle System: Unity draws only the first material slot for mesh particles, so the
+    // two converted shaders become one shader with two passes, and every vertex is marked with the part it belongs to
+    static void MergeParts(ParticleSystemRenderer pr, string name)
+    {
+        var mats = pr.sharedMaterials;
+        var src = pr.mesh;
+        string a = mats.Length == 2 ? ShaderSource(mats[0]) : null;
+        string b = mats.Length == 2 ? ShaderSource(mats[1]) : null;
+        if (a == null || b == null || src == null || src.subMeshCount != 2)
+        {
+            log.Add("CHECK " + name + ": the two mesh parts could not be merged, so the second material is not drawn");
+            return;
+        }
+        string tag = Safe(currentBlueprint) + "_" + Safe(name) + "_merged";
+        string meshDir = specFolder + "/ParticleMeshes";
+        if (!AssetDatabase.IsValidFolder(meshDir)) AssetDatabase.CreateFolder(specFolder, "ParticleMeshes");
+
+        // copy the mesh, move part 2's UV0 by 8 and put both parts in one submesh
+        var merged = UnityEngine.Object.Instantiate(src);
+        merged.name = tag;
+        var uv = new List<Vector4>();
+        merged.GetUVs(0, uv);
+        while (uv.Count < merged.vertexCount) uv.Add(Vector4.zero);
+        var moved = new HashSet<int>();
+        foreach (int i in src.GetTriangles(1))
+            if (moved.Add(i)) { var u = uv[i]; u.x += 8f; uv[i] = u; }
+        merged.SetUVs(0, uv);
+        var tris = new List<int>(src.GetTriangles(0));
+        tris.AddRange(src.GetTriangles(1));
+        merged.subMeshCount = 1;
+        merged.SetTriangles(tris, 0);
+        string meshPath = meshDir + "/" + tag + ".asset";
+        AssetDatabase.DeleteAsset(meshPath);
+        AssetDatabase.CreateAsset(merged, meshPath);
+
+        string shaderPath = specFolder + "/" + tag + ".shader";
+        File.WriteAllText(shaderPath, MergeShaderText(a, b, "UEPort/Merged/" + tag));
+        AssetDatabase.ImportAsset(shaderPath, ImportAssetOptions.ForceSynchronousImport);
+        var shader = AssetDatabase.LoadAssetAtPath<Shader>(shaderPath);
+        if (shader == null)
+        {
+            log.Add("CHECK " + name + ": the merged shader did not import, so the second material is not drawn");
+            return;
+        }
+
+        var mat = new Material(mats[0]);
+        mat.name = tag;
+        mat.shader = shader;
+        var m2 = mats[1];
+        for (int i = 0; i < ShaderUtil.GetPropertyCount(m2.shader); i++)
+        {
+            string p = ShaderUtil.GetPropertyName(m2.shader, i), to = p + "_P2";
+            if (!mat.HasProperty(to)) continue;
+            var type = ShaderUtil.GetPropertyType(m2.shader, i);
+            if (type == ShaderUtil.ShaderPropertyType.TexEnv)
+            {
+                mat.SetTexture(to, m2.GetTexture(p));
+                mat.SetTextureScale(to, m2.GetTextureScale(p));
+                mat.SetTextureOffset(to, m2.GetTextureOffset(p));
+            }
+            else if (type == ShaderUtil.ShaderPropertyType.Color) mat.SetColor(to, m2.GetColor(p));
+            else if (type == ShaderUtil.ShaderPropertyType.Vector) mat.SetVector(to, m2.GetVector(p));
+            else mat.SetFloat(to, m2.GetFloat(p));
+        }
+        mat.renderQueue = -1;
+        string matPath = specFolder + "/" + tag + ".mat";
+        AssetDatabase.DeleteAsset(matPath);
+        AssetDatabase.CreateAsset(mat, matPath);
+
+        pr.mesh = merged;
+        pr.sharedMaterials = new[] { mat };
+        log.Add("APPLIED " + name + ": both material parts of the mesh are drawn by one Particle System, with one merged material");
     }
 
     // A copy of one material part of a mesh, holding only that part's vertices
@@ -610,6 +783,7 @@ public static partial class PorterPropBuilder
             log.Add("APPROX " + name + ": GPU emitter shown as a stand-in; its real simulation is only in the GPU shader");
         }
         if (!isLight) KeepVertexColor(pr, name);
+        if (rends.Count > 0 && D(rends[0]).ContainsKey("mergeParts")) MergeParts(pr, name);
         KeepRunning(ps, e, lmin, name);
     }
 
