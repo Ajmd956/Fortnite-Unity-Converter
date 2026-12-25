@@ -42,6 +42,14 @@ const { createUpdater, wasUpdated, compareVersions: compareReleaseVersions } = r
 let publicBuild = true
 try { publicBuild = JSON.parse(fs.readFileSync(path.join(__dirname, 'build-flavor.json'), 'utf8')).public !== false } catch (e) { publicBuild = true }
 const lockedReply = { ok: false, error: 'This mode is not available in the public release' }
+
+// While the status service says this device may not use the app, the work itself is refused here too,
+// so getting past the screen on top of the window does not get anything done
+const RELAY_GATED = new Set(['engine:convert', 'niagara:convert', 'blueprint:convert', 'export:run', 'files:build', 'files:list', 'files:search', 'preview:open', 'pv:read', 'pv:save', 'uefn:scan', 'particle:fix', 'api:start', 'api:ensure', 'fnp:ensure', 'profile:fetchData'])
+const handleIpc = ipcMain.handle.bind(ipcMain)
+ipcMain.handle = (channel, fn) => handleIpc(channel, RELAY_GATED.has(channel)
+  ? (...args) => !relayState.allowed && relayState.reason !== 'checking' ? { ok: false, error: 'This copy is locked right now' } : fn(...args)
+  : fn)
 const modeLocked = key => publicBuild && !(settings && settings.showExperimental && settings[key])
 
 const appDir = app.isPackaged ? (process.env.PORTABLE_EXECUTABLE_DIR || path.dirname(process.execPath)) : __dirname
@@ -939,7 +947,8 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      spellcheck: false
+      spellcheck: false,
+      devTools: !app.isPackaged
     }
   })
   // The window only ever shows the app's own page: no pop-ups, and no navigating away from it (a dropped file would otherwise open in it)
@@ -1576,6 +1585,7 @@ ipcMain.handle('account:signin', () => new Promise(resolve => {
             const r = await fetch('https://discord.com/api/v10/users/@me', { headers: { Authorization: 'Bearer ' + d.token, 'User-Agent': 'FortniteUnityConverter' }, signal: AbortSignal.timeout(15000) })
             if (r.ok) {
               const prof = discordProfile(await r.json())
+              if (relaySecret) prof.proof = accountProof(prof.id)
               settings.account = prof
               store.save(settingsFile, settings)
               ok = true
@@ -1673,14 +1683,13 @@ function applyPresence() {
   if (settings.discordPresence !== false) rpcConnect(0)
 }
 
-// Checks in with the project's status service once per launch and every few
-// minutes after, so a maintenance notice or a feature turned off reaches an
-// app that's already open. Never blocks startup, and any failure (offline,
-// not configured) just leaves the app working exactly as it always has.
+// Checks in with the project's status service at launch and then every few seconds, so a lock or
+// maintenance notice reaches an app that's already open. With no connection the app stays closed,
+// otherwise turning Wi-Fi off would get around a lock.
 let relaySecret = null
 try { relaySecret = require('./relay-secret.json').clientSecret || null } catch (e) {}
 const RELAY_URL = 'https://relay.ajmd87.workers.dev/v1/sync'
-let relayState = { allowed: true, reason: null, tier: 1, posture: 'clear', message: '', disabled: [], news: [] }
+let relayState = { allowed: !relaySecret, reason: relaySecret ? 'checking' : null, tier: 1, posture: 'clear', message: '', disabled: [], news: [] }
 let relayFingerprint = null
 
 function getRelayFingerprint() {
@@ -1703,28 +1712,63 @@ function getRelayFingerprint() {
   return relayFingerprint
 }
 
+// Written at Discord sign-in. An account ID typed into the settings file by hand has no matching proof
+// and is not sent, so nobody can pose as the owner or a friend that way
+function accountProof(id) {
+  return crypto.createHmac('sha256', relaySecret).update('account:' + getRelayFingerprint() + ':' + id).digest('hex')
+}
+
+const RELAY_TICK = 1500
+let relayEvery = 30000 // the service sends the real interval with each reply
+let relayNext = 0
+let relayBusy = false
+let relayFails = 0
+
+function setRelayState(next) {
+  if (JSON.stringify(next) === JSON.stringify(relayState)) return
+  relayState = next
+  send('relay:update', relayState)
+}
+
+function relayLost(reason) {
+  setRelayState(Object.assign({}, relayState, { allowed: false, reason, message: '' }))
+}
+
 async function doRelaySync() {
-  if (!relaySecret) return
+  if (!relaySecret || relayBusy) return
+  relayBusy = true
   try {
-    const account = settings.account ? { id: settings.account.id, name: settings.account.name, avatar: settings.account.avatar } : undefined
+    const a = settings.account
+    const account = a && a.proof === accountProof(a.id) ? { id: a.id, name: a.name, avatar: a.avatar } : undefined
     const attestHash = crypto.createHash('sha256').update(fs.readFileSync(__filename)).digest('hex')
     const payload = JSON.stringify({ fingerprint: getRelayFingerprint(), buildVersion: appVer(), attestHash, account })
     const sig = crypto.createHmac('sha256', relaySecret).update(payload).digest('hex')
-    const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(), 8000)
-    const res = await fetch(RELAY_URL, { method: 'POST', headers: { 'content-type': 'application/json', 'x-r-sig': sig }, body: payload, signal: controller.signal })
-    clearTimeout(timer)
-    if (res.ok) {
-      const j = await res.json()
-      relayState = { allowed: j.allowed !== false, reason: j.reason || null, tier: j.tier || 1, posture: j.posture || 'clear', message: j.message || '', disabled: Array.isArray(j.disabled) ? j.disabled : [], news: Array.isArray(j.news) ? j.news : [] }
-      send('relay:update', relayState)
-    }
-  } catch (e) {}
+    const res = await fetch(RELAY_URL, { method: 'POST', headers: { 'content-type': 'application/json', 'x-r-sig': sig }, body: payload, signal: AbortSignal.timeout(8000) })
+    if (!res.ok) throw Object.assign(new Error('HTTP ' + res.status), { answered: true })
+    const j = await res.json()
+    relayFails = 0
+    relayEvery = Math.min(60, Math.max(3, Number(j.poll) || 30)) * 1000
+    setRelayState({ allowed: j.allowed !== false, reason: j.reason || null, tier: j.tier || 1, posture: j.posture || 'clear', message: j.message || '', disabled: Array.isArray(j.disabled) ? j.disabled : [], news: Array.isArray(j.news) ? j.news : [] })
+  } catch (e) {
+    // One dropped request is not worth closing the app over; two in a row is
+    relayFails++
+    if (relayFails >= 2 || relayState.reason === 'checking') relayLost(e.answered || e.name === 'TimeoutError' ? 'unreachable' : 'offline')
+  }
+  relayBusy = false
+  relayNext = Date.now() + (relayFails ? 5000 : relayEvery)
 }
 
 function scheduleRelaySync() {
+  if (!relaySecret) return
   doRelaySync()
-  setInterval(doRelaySync, 3 * 60 * 1000)
+  let wasOnline = true
+  setInterval(() => {
+    // Windows knows at once when Wi-Fi goes off, without asking the server
+    const online = require('electron').net.isOnline()
+    if (!online) relayLost('offline')
+    else if (!wasOnline || Date.now() >= relayNext) doRelaySync()
+    wasOnline = online
+  }, RELAY_TICK)
 }
 
 ipcMain.handle('relay:get', () => relayState)
