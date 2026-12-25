@@ -1179,6 +1179,7 @@ if (!gotLock) {
     session.defaultSession.setPermissionRequestHandler((_wc, _permission, done) => done(false))
     applyPresence()
     createWindow()
+    scheduleRelaySync()
   })
 }
 
@@ -1671,6 +1672,62 @@ function applyPresence() {
   rpcStop()
   if (settings.discordPresence !== false) rpcConnect(0)
 }
+
+// Checks in with the project's status service once per launch and every few
+// minutes after, so a maintenance notice or a feature turned off reaches an
+// app that's already open. Never blocks startup, and any failure (offline,
+// not configured) just leaves the app working exactly as it always has.
+let relaySecret = null
+try { relaySecret = require('./relay-secret.json').clientSecret || null } catch (e) {}
+const RELAY_URL = 'https://relay.ajmd87.workers.dev/v1/sync'
+let relayState = { allowed: true, reason: null, tier: 1, posture: 'clear', message: '', disabled: [] }
+let relayFingerprint = null
+
+function getRelayFingerprint() {
+  if (relayFingerprint) return relayFingerprint
+  let seed = ''
+  try {
+    const out = require('child_process').execSync('reg query "HKLM\\SOFTWARE\\Microsoft\\Cryptography" /v MachineGuid', { windowsHide: true }).toString()
+    const m = out.match(/MachineGuid\s+REG_SZ\s+([0-9a-fA-F-]+)/)
+    if (m) seed = m[1]
+  } catch (e) {}
+  if (!seed) {
+    const idFile = path.join(app.getPath('userData'), 'relay-id.txt')
+    try { seed = fs.readFileSync(idFile, 'utf8').trim() } catch (e) {}
+    if (!seed) {
+      seed = crypto.randomBytes(16).toString('hex')
+      try { fs.writeFileSync(idFile, seed, 'utf8') } catch (e) {}
+    }
+  }
+  relayFingerprint = crypto.createHash('sha256').update('fuc-relay-v1:' + seed).digest('hex')
+  return relayFingerprint
+}
+
+async function doRelaySync() {
+  if (!relaySecret) return
+  try {
+    const account = settings.account ? { id: settings.account.id, name: settings.account.name, avatar: settings.account.avatar } : undefined
+    const attestHash = crypto.createHash('sha256').update(fs.readFileSync(__filename)).digest('hex')
+    const payload = JSON.stringify({ fingerprint: getRelayFingerprint(), buildVersion: appVer(), attestHash, account })
+    const sig = crypto.createHmac('sha256', relaySecret).update(payload).digest('hex')
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 8000)
+    const res = await fetch(RELAY_URL, { method: 'POST', headers: { 'content-type': 'application/json', 'x-r-sig': sig }, body: payload, signal: controller.signal })
+    clearTimeout(timer)
+    if (res.ok) {
+      const j = await res.json()
+      relayState = { allowed: j.allowed !== false, reason: j.reason || null, tier: j.tier || 1, posture: j.posture || 'clear', message: j.message || '', disabled: Array.isArray(j.disabled) ? j.disabled : [] }
+      send('relay:update', relayState)
+    }
+  } catch (e) {}
+}
+
+function scheduleRelaySync() {
+  doRelaySync()
+  setInterval(doRelaySync, 3 * 60 * 1000)
+}
+
+ipcMain.handle('relay:get', () => relayState)
 
 ipcMain.handle('presence:set', (_e, text) => {
   presenceText = String(text || 'Home').slice(0, 64)

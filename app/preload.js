@@ -79,6 +79,8 @@ contextBridge.exposeInMainWorld('api', {
   filesList: q => ipcRenderer.invoke('files:list', q),
   filesTypes: paths => ipcRenderer.invoke('files:types', paths),
   accountGet: () => ipcRenderer.invoke('account:get'),
+  relayGet: () => ipcRenderer.invoke('relay:get'),
+  onRelayUpdate: cb => listen('relay:update', cb),
   accountSignIn: () => ipcRenderer.invoke('account:signin'),
   accountCancel: () => ipcRenderer.invoke('account:cancel'),
   accountSignOut: () => ipcRenderer.invoke('account:signout'),

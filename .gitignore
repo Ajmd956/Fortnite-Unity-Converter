@@ -8,3 +8,4 @@ app/helper/FileLister/bin/
 app/helper/FileLister/obj/
 release/
 __pycache__/
+app/relay-secret.json

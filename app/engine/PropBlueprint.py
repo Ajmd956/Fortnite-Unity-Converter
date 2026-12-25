@@ -187,27 +187,6 @@ def merged_components(folder, bp_name, chain):
     return comps
 
 
-def scs_tree(folder, chain):
-    nodes = {}
-    for fname in reversed(chain):
-        data = load(folder, fname)
-        if data is None:
-            continue
-        for o in data:
-            if o["Type"] == "SCS_Node":
-                p = o["Properties"]
-                tmpl = short(p.get("ComponentTemplate"))
-                if tmpl is None:
-                    continue
-                nodes[tmpl] = {
-                    "var": p.get("InternalVariableName"),
-                    "template": tmpl,
-                    "children": [o2 for o2 in p.get("ChildNodes", [])],
-                    "scsName": o["Name"],
-                }
-    return nodes
-
-
 def scs_children_map(folder, chain):
     result = {}
     for fname in reversed(chain):

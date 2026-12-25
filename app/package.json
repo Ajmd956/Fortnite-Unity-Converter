@@ -39,6 +39,7 @@
       "diagnose.js",
       "build-flavor.json",
       "discord.json",
+      "relay-secret.json",
       "src/**",
       "assets/**",
       "!**/*.map",

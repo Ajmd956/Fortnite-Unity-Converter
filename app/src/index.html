@@ -1505,6 +1505,15 @@ body:not([data-tab="files"]) #uefnBrowseBar{display:none;}
   </div>
 </div>
 
+<div id="relayOverlay" style="position:fixed;inset:0;z-index:9000;display:none;background:#000;color:#fff;font-family:inherit;text-align:center;overflow:hidden">
+  <canvas id="relayCanvas" style="position:absolute;inset:0"></canvas>
+  <div style="position:absolute;top:44px;left:0;right:0">
+    <div id="relayHeading" style="font-size:24px;letter-spacing:2px;font-weight:700;color:#c9a4ff;text-shadow:0 0 24px #953bf8"></div>
+    <div id="relayMessage" style="font-size:14px;letter-spacing:.5px;margin-top:10px;opacity:.9"></div>
+  </div>
+  <button id="relayExit" style="position:absolute;right:22px;bottom:18px;background:none;border:none;font-size:14px;letter-spacing:2px;color:#ff7b86;font-weight:700;cursor:pointer">EXIT</button>
+</div>
+
 <script>
 const $ = id => document.getElementById(id)
 const DEFAULT_ACCENT = '#953bf8'
@@ -2924,10 +2933,83 @@ async function saveSetting(patch) {
   syncToggleLabels()
 }
 
+let relayHoleDrawn = false
+function drawRelayHole() {
+  if (relayHoleDrawn) return
+  relayHoleDrawn = true
+  const c = $('relayCanvas')
+  c.width = window.innerWidth
+  c.height = window.innerHeight
+  const g = c.getContext('2d')
+  let s = 7
+  const r = () => (s = (s * 16807) % 2147483647) / 2147483647
+  for (let i = 0; i < 500; i++) { g.fillStyle = 'rgba(255,255,255,' + (r() * 0.8) + ')'; g.fillRect(r() * c.width, r() * c.height, r() < 0.05 ? 2 : 1, r() < 0.05 ? 2 : 1) }
+  g.translate(c.width / 2, c.height / 2)
+  g.rotate(-0.22)
+  const glow = g.createRadialGradient(0, 0, 60, 0, 0, 360)
+  glow.addColorStop(0, 'rgba(149,59,248,.45)')
+  glow.addColorStop(1, 'rgba(149,59,248,0)')
+  g.fillStyle = glow
+  g.fillRect(-c.width, -c.height, c.width * 2, c.height * 2)
+  const disk = (a0, a1) => {
+    for (let i = 0; i < 2600; i++) {
+      const t = r(), R = 105 + t * t * 250, a = a0 + r() * (a1 - a0)
+      g.beginPath()
+      g.ellipse(0, 0, R, R * 0.28, 0, a, a + 0.05 + r() * 0.35)
+      g.strokeStyle = 'hsla(' + (265 + r() * 30) + ',90%,' + (90 - t * 55) + '%,' + ((1 - t) * 0.5) + ')'
+      g.lineWidth = r() * 2
+      g.stroke()
+    }
+  }
+  disk(Math.PI, Math.PI * 2)
+  g.shadowColor = '#c9a4ff'; g.shadowBlur = 45; g.fillStyle = '#000'
+  g.beginPath(); g.arc(0, 0, 100, 0, 7); g.fill()
+  g.strokeStyle = '#e8d5ff'; g.lineWidth = 3; g.stroke()
+  g.shadowBlur = 0
+  disk(0, Math.PI)
+}
+
+const RELAY_FEATURE_TABS = ['converter', 'shaders', 'check', 'files', 'uefn']
+
+function applyRelayState(state) {
+  if (!state) return
+  const ov = $('relayOverlay')
+  if (!state.allowed) {
+    const dim = state.reason === 'posture' && state.posture === 'dim'
+    ov.style.background = dim ? '#000' : '#15121c'
+    $('relayCanvas').style.display = dim ? '' : 'none'
+    if (dim) drawRelayHole()
+    $('relayHeading').textContent =
+      state.reason === 'attest' ? 'THIS COPY HAS BEEN CHANGED' :
+      dim ? 'DOWN FOR MAINTENANCE' :
+      state.reason === 'posture' ? 'LOCKED' :
+      'YOU HAVE BEEN LOCKED OUT'
+    $('relayMessage').textContent = state.message ||
+      (state.reason === 'attest' ? "This copy of the app doesn't match the released version and can't connect." :
+       'Check back soon.')
+    ov.style.display = 'block'
+  } else {
+    ov.style.display = 'none'
+  }
+  RELAY_FEATURE_TABS.forEach(key => {
+    const btn = document.querySelector('.tab.nav[data-tab="' + key + '"]')
+    if (!btn) return
+    const off = state.allowed && Array.isArray(state.disabled) && state.disabled.indexOf(key) !== -1
+    btn.classList.toggle('locked', off)
+    btn.style.pointerEvents = off ? 'none' : ''
+    btn.style.opacity = off ? '.45' : ''
+    btn.title = off ? 'Temporarily disabled' : ''
+  })
+}
+
+$('relayExit').onclick = () => window.close()
+
 async function init() {
   document.body.appendChild($('fileMenu'))
   info = await window.api.info()
   applyBuildLocks()
+  window.api.relayGet().then(applyRelayState)
+  window.api.onRelayUpdate(applyRelayState)
   settings = await window.api.getSettings()
   theme = Object.assign({}, settings.theme || {})
   if (!theme.accent && validHex(settings.accent) && settings.accent.toLowerCase() !== DEFAULT_ACCENT) theme.accent = settings.accent
@@ -4185,16 +4267,6 @@ function folderSvg(w, h) {
 
 function fileSvg(type, cls) {
   return '<img src="../assets/icons/' + iconName(type, cls) + '_64x.png" width="64" height="64" draggable="false" alt="">'
-}
-
-function fileAgo(ms) {
-  if (!ms) return ''
-  const m = Math.floor((Date.now() - ms) / 60000)
-  if (m < 1) return 'just now'
-  if (m < 60) return m + ' min ago'
-  const h = Math.floor(m / 60)
-  if (h < 48) return h + 'h ago'
-  return Math.floor(h / 24) + 'd ago'
 }
 
 function fileMode() {
