@@ -1680,7 +1680,7 @@ function applyPresence() {
 let relaySecret = null
 try { relaySecret = require('./relay-secret.json').clientSecret || null } catch (e) {}
 const RELAY_URL = 'https://relay.ajmd87.workers.dev/v1/sync'
-let relayState = { allowed: true, reason: null, tier: 1, posture: 'clear', message: '', disabled: [] }
+let relayState = { allowed: true, reason: null, tier: 1, posture: 'clear', message: '', disabled: [], news: [] }
 let relayFingerprint = null
 
 function getRelayFingerprint() {
@@ -1716,7 +1716,7 @@ async function doRelaySync() {
     clearTimeout(timer)
     if (res.ok) {
       const j = await res.json()
-      relayState = { allowed: j.allowed !== false, reason: j.reason || null, tier: j.tier || 1, posture: j.posture || 'clear', message: j.message || '', disabled: Array.isArray(j.disabled) ? j.disabled : [] }
+      relayState = { allowed: j.allowed !== false, reason: j.reason || null, tier: j.tier || 1, posture: j.posture || 'clear', message: j.message || '', disabled: Array.isArray(j.disabled) ? j.disabled : [], news: Array.isArray(j.news) ? j.news : [] }
       send('relay:update', relayState)
     }
   } catch (e) {}

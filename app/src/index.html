@@ -2948,6 +2948,34 @@ async function saveSetting(patch) {
 }
 
 let relayDown = null
+let relayNewsKey = '[]'
+
+// Announcements posted from DevHub, shown first on News & Updates
+function renderAnnouncements(list) {
+  const key = JSON.stringify(list)
+  if (key === relayNewsKey) return
+  relayNewsKey = key
+  const grid = $('nwGrid')
+  grid.querySelectorAll('.nw-ann').forEach(c => c.remove())
+  list.slice().reverse().forEach(n => {
+    const e = { title: String(n.title), body: String(n.body) }
+    const c = newsDiv('nw-card nw-ann')
+    c.appendChild(newsDiv('nw-pic'))
+    const meta = newsDiv('news-meta')
+    meta.appendChild(newsTag('Announcement'))
+    meta.appendChild(newsDiv('news-date', new Date(n.created_at * 1000).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })))
+    const body = newsDiv('news-body')
+    body.appendChild(newsDiv('news-t', e.title))
+    body.appendChild(newsDiv('news-d', e.body))
+    const btn = document.createElement('button')
+    btn.className = 'btn'
+    btn.innerHTML = READ_ICON + 'Read More'
+    btn.onclick = () => showNewsOverlay(e)
+    c.append(meta, body, btn)
+    grid.prepend(c)
+  })
+  limitNewsRows()
+}
 
 function relaySpin(now) {
   if (!relayDown) return
@@ -2995,6 +3023,7 @@ const RELAY_FEATURE_TABS = ['converter', 'shaders', 'check', 'files', 'uefn']
 
 function applyRelayState(state) {
   if (!state) return
+  renderAnnouncements(state.news || [])
   const ov = $('relayOverlay')
   if (!state.allowed) {
     const dim = state.reason === 'posture' && state.posture === 'dim'
