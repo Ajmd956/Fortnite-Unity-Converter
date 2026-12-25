@@ -106,6 +106,18 @@ jobs:
         shell: pwsh
         run: powershell -NoProfile -ExecutionPolicy Bypass -File helper\build-helper.ps1
 
+      - name: Add the relay secret
+        working-directory: app
+        shell: bash
+        env:
+          RELAY_SECRET: ${{ secrets.RELAY_SECRET }}
+        run: |
+          if [ -n "$RELAY_SECRET" ]; then
+            printf '{"clientSecret":"%s"}' "$RELAY_SECRET" > relay-secret.json
+          else
+            echo "::warning::RELAY_SECRET is not set, so this release will ignore DevHub shutdown"
+          fi
+
       - name: Build the app
         working-directory: app
         shell: bash
