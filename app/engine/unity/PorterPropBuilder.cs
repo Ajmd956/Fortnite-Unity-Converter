@@ -781,6 +781,11 @@ public static partial class PorterPropBuilder
         {
             if (!mod.ContainsKey("position") || mod["position"] == null) placeholders.Add(ps);
             log.Add("APPROX " + name + ": GPU emitter shown as a stand-in; its real simulation is only in the GPU shader");
+            if (e.ContainsKey("startOff") && B(e["startOff"], false))
+            {
+                go.SetActive(false);
+                log.Add("APPROX " + name + ": no colour or size of its own could be read, so it starts switched off; tick the object on to see the guess");
+            }
         }
         if (!isLight) KeepVertexColor(pr, name);
         if (rends.Count > 0 && D(rends[0]).ContainsKey("mergeParts")) MergeParts(pr, name);

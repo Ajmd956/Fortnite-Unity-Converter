@@ -1116,9 +1116,9 @@ def uncooked_inputs(system, handle, version):
             store = props.get("RapidIterationParameters") or {}
             data = bytes(store.get("ParameterData") or [])
             for p in store.get("SortedParameterOffsets") or []:
-                m = re.search(r"\.(InitializeParticle|SpawnRate)\d*\.([^.]+)$", str(p.get("Name")))
+                m = re.search(r"\.(InitializeParticle|SpawnRate|ShapeLocation|SphereLocation)\d*\.([^.]+)$", str(p.get("Name")))
                 kind = str((p.get("TypeDef") or {}).get("ClassStructOrEnum"))
-                width = 3 if "Vector3" in kind or "NiagaraPosition" in kind else 2 if "Vector2" in kind else 1 if "Float" in kind else 0
+                width = 4 if "LinearColor" in kind else 3 if "Vector3" in kind or "NiagaraPosition" in kind else 2 if "Vector2" in kind else 1 if "Float" in kind else 0
                 at = p.get("Offset")
                 if m and width and at is not None and at + 4 * width <= len(data):
                     found[(m.group(1), m.group(2))] = list(struct.unpack_from("<%df" % width, data, at))
@@ -1128,12 +1128,13 @@ def uncooked_inputs(system, handle, version):
 
 
 def stored_range(found, name):
-    """(min, max) of an InitializeParticle input, only when exactly one of the fixed and random forms is stored."""
+    """(min, max) of an InitializeParticle input. When both the fixed and the random forms are stored, the random pair is taken:
+    which one the module uses is a switch the cook drops, and a stored Min/Max pair is a value somebody set."""
     fixed = found.get(("InitializeParticle", name))
     low, high = found.get(("InitializeParticle", name + " Min")), found.get(("InitializeParticle", name + " Max"))
     if fixed is not None and low is None and high is None:
         return fixed, fixed
-    if fixed is None and low is not None and high is not None:
+    if low is not None and high is not None:
         return low, high
     return None
 
@@ -1198,6 +1199,30 @@ def gpu_placeholder_spec(loader, system, handle, version):
             mods["spriteSize"] = {"min": xyz([got[0][0], got[0][1], 0.0]), "max": xyz([got[1][0], got[1][1], 0.0])}
             size_known = True
             read.append("sprite size %g to %g cm" % (round(got[0][0], 2), round(got[1][0], 2)))
+    colour_known = False
+    got = stored_range(found, "Color")
+    if not got:
+        low, high = found.get(("InitializeParticle", "Color Minimum")), found.get(("InitializeParticle", "Color Maximum"))
+        got = (low, high) if low and high else None
+    else:
+        low, high = found.get(("InitializeParticle", "Color Minimum")), found.get(("InitializeParticle", "Color Maximum"))
+        if low and high:
+            got = (low, high)
+    if got:
+        mods["color"] = {"min": dict(zip("RGBA", got[0])), "max": dict(zip("RGBA", got[1]))}
+        colour_known = True
+        read.append("colour %s to %s" % tuple([round(v, 2) for v in c] for c in got))
+    scale_known = False
+    if any(r["type"] == "Mesh" for r in renderers):
+        got = stored_range(found, "Mesh Uniform Scale") or stored_range(found, "Uniform Mesh Scale")
+        if got:
+            got = ([got[0][0]] * 3, [got[1][0]] * 3)
+        else:
+            got = stored_range(found, "Mesh Scale")
+        if got and len(got[0]) == 3 and max(got[1]) > 0.0:
+            mods["meshScale"] = {"min": xyz(got[0]), "max": xyz(got[1])}
+            scale_known = True
+            read.append("mesh scale %s to %s" % tuple([round(v, 2) for v in c] for c in got))
     rate = count / life
     stored_rate = found.get(("SpawnRate", "SpawnRate"))
     if stored_rate and stored_rate[0] > 0.0:
@@ -1214,17 +1239,28 @@ def gpu_placeholder_spec(loader, system, handle, version):
     box = _box(version.get("FixedBounds")) if fixed else None
     if box is not None:
         mods["position"] = {"min": xyz(box[0]), "max": xyz(box[1])}
+    # the fixed bounds are what Unreal culls by, often far bigger than where particles start: a stored spawn radius is closer
+    radius = found.get(("ShapeLocation", "Sphere Radius")) or found.get(("SphereLocation", "Sphere Radius"))
+    if radius and radius[0] > 0.0:
+        r = radius[0]
+        mods["position"] = {"min": xyz([-r, -r, -r]), "max": xyz([r, r, r])}
+        box = ([-r, -r, -r], [r, r, r])
+        fixed_note = "spread over its stored spawn radius "
+    else:
+        fixed_note = "spread over its fixed bounds "
     kept = ["renderers: " + ", ".join(r["type"] for r in renderers),
             ("particle count " + str(count) + (" from the stored allocation" if stored > 0 else " (not stored, default)")),
-            ("spread over its fixed bounds " + str([round(x) for x in box[0]]) + " to " + str([round(x) for x in box[1]]) + " cm") if box is not None else "no usable bounds, spawns at its origin",
+            (fixed_note + str([round(x) for x in box[0]]) + " to " + str([round(x) for x in box[1]]) + " cm") if box is not None else "no usable bounds, spawns at its origin",
             "local space" if bool(version.get("bLocalSpace", False)) else "world space"]
-    note("INFERRED", name + ": GPU emitter placeholder, its simulation lives only in the GPU shader so its real spawn, motion, size and colour could not be read. Built from what the asset stores (" + "; ".join(kept) +
-         "). " + ("Anything not listed as read from the asset is guessed: " if read else "Guessed: ") + "lifetime " + str(round(life, 2)) + " s, " + (("sprite size from the asset" if size_known else "sprite size " + str(int(PLACEHOLDER_SPRITE_CM)) + " cm") if sprite else "mesh scale 1") + (", upward spread velocity so the velocity-aligned sprite has a direction" if "velocity" in mods else "") + ", spawn rate " + str(round(rate, 1)) + " per second" + (" (allocation mode " + mode + ")" if mode else "") + ". The stand-in is switched on in the prefab, so check it against Unreal")
+    note("INFERRED", name + ": GPU emitter placeholder, its simulation lives only in the GPU shader so its real spawn and motion could not be read. Built from what the asset stores (" + "; ".join(kept) +
+         "). " + ("Anything not listed as read from the asset is guessed: " if read else "Guessed: ") + "lifetime " + str(round(life, 2)) + " s, " + (("sprite size from the asset" if size_known else "sprite size " + str(int(PLACEHOLDER_SPRITE_CM)) + " cm") if sprite else "mesh scale 1") + (", upward spread velocity so the velocity-aligned sprite has a direction" if "velocity" in mods else "") + ", spawn rate " + str(round(rate, 1)) + " per second" + (" (allocation mode " + mode + ")" if mode else "") + ". " + ("The stand-in is switched on in the prefab, so check it against Unreal" if (size_known or colour_known or scale_known) else "Nothing about its look could be read, so the stand-in starts switched off"))
     return {
         "name": name,
         "local": bool(version.get("bLocalSpace", False)),
         "maxAlive": count,
         "placeholder": True,
+        # nothing of its own could be read (no colour, size or mesh scale): a pure guess starts switched off
+        "startOff": not (size_known or colour_known or scale_known),
         "loop": {"duration": {"min": life, "max": life}, "delay": None, "delayEnabled": False, "delayFirstOnly": False,
                  "behavior": "Infinite"},
         "spawn": [{"type": "Rate", "time": 0.0, "amount": None, "rate": {"min": rate, "max": rate}}],
