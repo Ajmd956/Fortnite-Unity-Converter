@@ -234,7 +234,7 @@ public static class NiagaraGpu
 /// <summary>Adds what a GPU emitter needs to a Niagara package's JSON dump: MPGpu and MPEmitterDataSets.</summary>
 public static class NiagaraDump
 {
-    const string Mark = "\"MPDump\":1";
+    const string Mark = "\"MPDump\":2";
 
     // a dump made before this export existed is read again
     public static bool Stale(string file)
@@ -258,7 +258,7 @@ public static class NiagaraDump
                 if (exports[i] is UNiagaraScript && NiagaraGpu.Program(exports[i]) is { } shader) props["MPGpu"] = shader;
                 if (exports[i] is UNiagaraSystem system)
                 {
-                    props["MPDump"] = 1;
+                    props["MPDump"] = 2;
                     if (system.NiagaraEmitterCompiledDataStructs is { Count: > 0 } compiled)
                         props["MPEmitterDataSets"] = new JArray(compiled.Select(c => c.TryGetValue(out FStructFallback data, "DataSetCompiledData")
                             ? JToken.FromObject(data, serializer) : JValue.CreateNull()));

@@ -101,6 +101,8 @@ CURVE_KEYS = 8              # NiagaraPorter.CURVE_POINTS: a Unity gradient holds
 
 def emitter_path(name, system, spec):
     """How an emitter was made, in the words the log uses, and its exactness tier."""
+    if name in (getattr(system, "graph_emitters", None) or {}):
+        return "gpu-modules", "GPU emitter played from its module settings (approximate: not Unreal's compute shader)"
     if name in set(getattr(system, "approximate", []) or []):
         return "stateless", "stateless emitter: its module settings worked out, Unreal's random draws not reproduced"
     if spec.get("placeholder"):
@@ -146,7 +148,7 @@ def loss_report(system, summaries, emitters):
         tier, how = emitter_path(name, system, spec)
         lines.append((name, tier, "path: " + how))
         em = by_name.get(name) or {}
-        if tier in ("scripted", "gpu-cpu-script"):
+        if tier in ("scripted", "gpu-cpu-script", "gpu-modules"):
             ranged = [k for k, r in sorted((em.get("initial") or {}).items())
                       if any(abs(a - b) > 1e-6 for a, b in zip(r["min"], r["max"]))]
             if ranged:
@@ -1304,6 +1306,10 @@ def play_system(loader, source, path, sysname, seconds=6.0):
         if s["emitter"] in placed:
             continue
         note("UNSUPPORTED", s["emitter"] + ": not converted (" + str(s["why"]) + ")")
+    for gname, (missing, unread) in getattr(system, "graph_emitters", {}).items():
+        note("APPROX", gname + ": a GPU emitter played from its module settings, not Unreal's compute shader" +
+             (("; modules not played: " + ", ".join(missing)) if missing else "") +
+             (("; wired inputs not understood, default used: " + ", ".join(unread)) if unread else ""))
     for gname, zeros in getattr(system, "gpu", []):
         note("INFERRED", gname + ": a GPU emitter, built from its CPU scripts (Unreal runs it on the GPU)" +
              ((", these GPU-only calls answered zero: " + ", ".join(zeros[:6])) if zeros else ""))

@@ -133,6 +133,10 @@ try
         Timeout = TimeSpan.FromSeconds(30)
     };
     CUE4Parse.UE4.Assets.ObjectTypeRegistry.RegisterEngine(typeof(FortnitePorting.CUE4Parse.Models.Fortnite.GameFeature.UFortGameFeatureData).Assembly); // the same Fortnite types Fortnite Porting registers
+    // Niagara's editor graph nodes, so their pins are read: an uncooked system's GPU emitters are played from them
+    foreach (var niagaraNode in new[] { "NiagaraNodeOutput", "NiagaraNodeFunctionCall", "NiagaraNodeAssignment", "NiagaraNodeParameterMapSet",
+                                 "NiagaraNodeParameterMapGet", "NiagaraNodeInput" })
+        CUE4Parse.UE4.Assets.ObjectTypeRegistry.RegisterClass(niagaraNode, typeof(CUE4Parse.UE4.Assets.Exports.EdGraph.UEdGraphNode));
     provider.Initialize();
     provider.ReadNaniteData = loadNanite; // Fortnite Porting turns this on by default; Nanite meshes fail to read without it
     var looseMounted = LooseFolder.Mount(provider);

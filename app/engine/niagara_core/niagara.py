@@ -1051,6 +1051,7 @@ class System:
         self.gpu = []                               # (GPU emitter name, what its scripts ask that answers zeros): run on their CPU scripts
         self.placeholders = []                      # (handle, version) of GPU emitters whose cook kept only the GPU shader: built from what is still stored
         self.approximate = []                       # the stateless emitters: played from their settings, the engine's random draws apart
+        self.graph_emitters = {}                    # GPU emitters played from their module stack: name -> (modules not played, inputs not read)
         for index, handle in enumerate(self.handles):
             if not handle.get("bIsEnabled", True):
                 continue
@@ -1090,15 +1091,58 @@ class System:
                 why = ("GPU: " if gpu else "") + str(e)
                 if gpu and "no compiled script" in why:
                     why += self.stored(version, handle)
-                self.skipped.append((handle["Name"], why))
                 if gpu and ("no compiled script" in why or "isn't cooked" in why):
+                    # only an emitter that would get a stand-in: try its module stack first
+                    played = self.from_modules(index, handle, export, version)
+                    if played is not None:
+                        self.emitters.append(played)
+                        continue
                     self.placeholders.append((handle, version))
+                self.skipped.append((handle["Name"], why))
                 continue
             if gpu:
                 self.gpu.append((handle["Name"], sorted(self.unanswered - before)))
         for e in self.emitters:
             for h in e.handlers:
                 h.source = next((o for o in self.emitters if o.id == h.source_id), None)
+
+    def from_modules(self, index, handle, export, version):
+        """A GPU emitter with no script to run, played from the module stack in its graph (niagara_graph). None when that
+        can't be done, so it keeps its stand-in."""
+        name = handle["Name"]
+        if not any(e.get("pins") for e in self.exports):
+            print("DIAG %s: module stack not in the export (the file helper is older than this converter)" % name)
+            return None
+        try:
+            from . import niagara_graph
+            self.user_values = niagara_graph.values(self.props.get("ExposedParameters") or {})
+            graph = niagara_graph.Graph(self.exports)
+            # a trial play on its own random numbers: it must really make particles, or the stand-in is better
+            keep, self.rng = self.rng, np.random.default_rng(self.seed)
+            dt = getattr(self, "dt", 1.0 / 60.0)
+            try:
+                self.dt = 1.0 / 60.0
+                trial = niagara_graph.Emitter(self, index, handle, export, version, graph)
+                if not any(m.kind == "InitializeParticle" for m in trial.stages["ParticleSpawnScript"]):
+                    raise Unsupported("no InitializeParticle module found")
+                for _ in range(360):
+                    trial.tick(self.dt)
+                    if trial.p and len(trial.p["Age"]) and not np.isfinite(trial.p["Position"]).all():
+                        raise Unsupported("positions are not finite")
+                unsure = [u for u in trial.unread if u.startswith("Spawn")]
+                if unsure:
+                    raise Unsupported("how many particles it spawns could not be read (%s)" % ", ".join(sorted(unsure)))
+                if not trial.spawned:
+                    raise Unsupported("its spawn modules made no particles")
+            finally:
+                self.rng, self.dt = keep, dt
+            emitter = niagara_graph.Emitter(self, index, handle, export, version, graph)
+            self.graph_emitters[name] = (trial.missing, sorted(trial.unread))
+            print("DIAG %s: played from its module stack (%d particles in 6 s)" % (name, trial.spawned))
+            return emitter
+        except Exception as e:
+            print("DIAG %s: module stack not played (%s: %s)" % (name, type(e).__name__, e))
+            return None
 
     def stored(self, version, handle):
         """What a GPU emitter's update script still holds in the cook: how many parameters it stores, and the first few names."""

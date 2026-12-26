@@ -117,7 +117,33 @@ def to_exports(dump):
         out.append({"name": e["Name"], "type": e["Type"],
                     "outer": package if e["Type"] == "NiagaraSystem" else outer,
                     "props": e.get("Properties") or {}})
+    add_graph(dump, out)
     return out
+
+
+def add_graph(dump, out):
+    """An uncooked asset's graph nodes: give each its path and pins, with every link naming the node and pin it goes to."""
+    paths, names = [], {}
+    for e in dump:
+        owner = str((e.get("Outer") or {}).get("ObjectName", ""))
+        inside = owner.split(":", 1)[1].rstrip("'") if ":" in owner else ""
+        paths.append((inside + "." if inside else "") + e["Name"])
+    for e, path in zip(dump, paths):
+        for pin in e.get("Pins") or []:
+            if pin:
+                names[pin.get("PinId")] = (path, str(pin.get("PinName")))
+    for e, path, entry in zip(dump, paths, out):
+        if not e.get("Pins"):
+            continue
+        entry["path"] = path
+        entry["pins"] = [{
+            "name": str(pin.get("PinName")),
+            # the enum comes as its name or its number (0 is input)
+            "dir": "Input" if str(pin.get("Direction")).endswith("Input") or pin.get("Direction") == 0 else "Output",
+            "value": pin.get("DefaultValue") or "",
+            "links": [{"node": names[l["PinId"]][0], "pin": names[l["PinId"]][1]}
+                      for l in pin.get("LinkedTo") or [] if l and l.get("PinId") in names],
+        } for pin in e["Pins"] if pin]
 
 
 # ---------------------------------------------------------------- playing it
