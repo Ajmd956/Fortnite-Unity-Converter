@@ -1,4 +1,5 @@
 ## Version 3
+- Materials: fixed shaders that converted invisible, lost their textures or failed with "v1" errors. Reconvert and make a new material
 - Textures: non-stacked textures now import at Max Size 2048, and your own changes to import settings are no longer reset. Tools > Porter Apply Texture Settings applies them again
 - Particles: a merged two-material shader that fails to compile is now reported in the log
 - Installation: clearer Reload pop-up

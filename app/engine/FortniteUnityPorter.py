@@ -393,6 +393,19 @@ class BlendAttrs(Attrs):
         return self.vals[key]
 
 
+class IfAttrs(Attrs):
+    """An If node choosing between whole MaterialAttributes values: each attribute is chosen on its own."""
+    def __init__(self, pick):
+        super().__init__()
+        self.pick = pick
+
+    def get(self, tr, name):
+        key = (tr.mode, name)
+        if key not in self.vals:
+            self.vals[key] = self.pick(tr, name)
+        return self.vals[key]
+
+
 class Lazy:
     def __init__(self, g, ref, scope):
         self.g, self.ref, self.scope, self.v = g, ref, scope, {}
@@ -850,6 +863,7 @@ class Translator:
         return d
 
     def fit(self, v, w):
+        w = max(w, 1)    # there is no float0 in a shader
         if v.tex is not None or v.at is not None:
             self.warn("stand-in 0: a texture object or material attributes reached a node that needs a number")
             return self.const(0.0, w)
@@ -1195,9 +1209,7 @@ class Translator:
         f = self.function_graph(x)
         if f is None:
             missing = inner((p.get("MaterialFunction") or {}).get("ObjectName", "?"))
-            stand_in = 1.0 if missing in ("AxisAlignedFresnel", "GeneratedBand") else 0.0
-            self.warn("NOT CONVERTED: function %s has no usable graph and was replaced by %g" % (missing, stand_in))
-            return self.const(stand_in)
+            return self.missing_function(g, p, missing, out, scope)
         fname, fg = f
         self.fn_calls[fname] = self.fn_calls.get(fname, 0) + 1
         fo = self.function_output(fg, p.get("FunctionOutputs", []), out)
@@ -1207,6 +1219,51 @@ class Translator:
         Translator.scope_ids[0] += 1
         sub["_id"] = (Translator.scope_ids[0], id(x))
         return self.input(fg, fo["Properties"].get("A"), sub, self.const(0.0))
+
+    def missing_function(self, g, p, name, out, scope):
+        """Stand-in for a material function the app has no graph for. Never a silent 0: a 0 multiplied or blended
+        into colour or opacity hides the whole effect and drops every texture that fed the function."""
+        name = name.split("'")[0]
+        pins = [fi.get("Input") or {} for fi in p.get("FunctionInputs", [])]
+
+        def pin(i, default=None):
+            if i < len(pins) and linked(pins[i]):
+                return self.input(g, pins[i], scope, default)
+            return default
+
+        def said(what):
+            self.warn("stand-in: function %s has no usable graph, %s" % (name, what))
+
+        if name == "Blend_Lighten":
+            said("rebuilt as max(Base, Blend)")
+            return self.call2("max", pin(0, self.const(0.0)), pin(1, self.const(0.0)))
+        if name == "BreakOutFloat2Components":
+            said("rebuilt as a channel split")
+            v = pin(0) or self.uvs(0)
+            return self.mask(self.fit(v, 2), [min(out, 1)])
+        if name == "CheapContrast":
+            said("rebuilt from Unreal's formula")
+            v, c = pin(0, self.const(0.0)), self.mask(pin(1, self.const(0.0)), [0])
+            return self.tmp("saturate(lerp(-%s, %s + 1.0, %s))" % (par(c.e), par(c.e), v.e), v.w)
+        if name == "LinearGradient":
+            said("rebuilt from the mesh UVs")
+            outs = p.get("FunctionOutputs", [])
+            label = str((outs[out].get("Output") or {}).get("OutputName", "")) if out < len(outs) else ""
+            i = 1 if label.startswith("V") else 0 if label.startswith("U") else min(out, 1)
+            return self.mask(self.uvs(0), [i])
+        if name == "ObjectPivotPoint":
+            said("uses the object's position")
+            return self.tmp("float3(unity_ObjectToWorld._m03, unity_ObjectToWorld._m23, unity_ObjectToWorld._m13) * 100.0", 3)
+        if name in ("Near_Camera_Fade", "AxisAlignedFresnel", "GeneratedBand"):
+            said("replaced by 1 (no fade)")
+            return self.const(1.0)
+        for i in range(len(pins)):
+            v = pin(i)
+            if v is not None:
+                said("APPROXIMATED by passing its input %d straight through" % (i + 1))
+                return v
+        said("APPROXIMATED as 1")
+        return self.const(1.0)
 
     def uvs(self, i=0):
         self.uses.add("uv")
@@ -1774,6 +1831,20 @@ class Translator:
             gt = self.input(g, p.get("AGreaterThanB"), scope, C(0.0))
             lt = self.input(g, p.get("ALessThanB"), scope, C(0.0))
             eq = self.input(g, p.get("AEqualsB"), scope, None)
+            if any(v is not None and v.at is not None for v in (gt, lt, eq)):
+                def pick(tr, name, gt=gt, lt=lt, eq=eq):
+                    def val(v):
+                        if v is None or v.at is None:
+                            return tr.attr_default(name)
+                        return v.at.get(tr, name)
+                    g_, l_ = val(gt), val(lt)
+                    w = max(g_.w, l_.w, 1)
+                    r = tr.tmp("(%s >= %s) ? %s : %s" % (a.e, b.e, tr.fit(g_, w).e, tr.fit(l_, w).e), w)
+                    if eq is not None:
+                        thr = float(p.get("EqualsThreshold", 0.00001))
+                        r = tr.tmp("(abs(%s - %s) > %s) ? %s : %s" % (a.e, b.e, fl(thr), r.e, tr.fit(val(eq), w).e), w)
+                    return r
+                return V("", 0, at=IfAttrs(pick))
             w = max(gt.w, lt.w, eq.w if eq is not None else 1)
             gt, lt = self.fit(gt, w), self.fit(lt, w)
             v = self.tmp("(%s >= %s) ? %s : %s" % (a.e, b.e, gt.e, lt.e), w)
