@@ -1234,6 +1234,49 @@ class Translator:
         def said(what):
             self.warn("stand-in: function %s has no usable graph, %s" % (name, what))
 
+        names = [str(x.get("InputName", "")).replace(" ", "").lower() for x in pins]
+
+        def named(words, fallback):
+            return next((i for i, n in enumerate(names) if any(w in n for w in words)), fallback)
+
+        made = {"MakeFloat2": 2, "MakeFloat3": 3, "MakeFloat4": 4}.get(name)
+        if made and len(pins) == made:
+            said("rebuilt by joining its inputs")
+            return self.combine([self.mask(pin(i, self.const(0.0)), [0]) for i in range(made)])
+        broken = {"BreakOutFloat3Components": 3, "BreakOutFloat4Components": 4}.get(name)
+        if broken and len(pins) == 1:
+            said("rebuilt as a channel split")
+            return self.mask(self.fit(pin(0, self.const(0.0)), broken), [min(out, broken - 1)])
+        if name == "HueShift" and len(pins) == 2:
+            said("rebuilt as a colour rotation (APPROXIMATED)")
+            amount = named(("percent", "shift"), 0)
+            turn = self.mask(pin(amount, self.const(0.0)), [0])
+            col = self.fit(pin(named(("texture", "color", "colour"), 1 - amount), self.const(0.0)), 3)
+            angle = self.tmp("%s * 6.283185307179586" % par(turn.e), 1)
+            k = "float3(0.57735027, 0.57735027, 0.57735027)"
+            return self.tmp("%s * cos(%s) + cross(%s, %s) * sin(%s) + %s * dot(%s, %s) * (1.0 - cos(%s))"
+                            % (par(col.e), angle.e, k, col.e, angle.e, k, k, col.e, angle.e), 3)
+        if name == "ScaleUVsByCenter" and len(pins) == 2:
+            said("rebuilt as scaling around the middle (APPROXIMATED)")
+            scale = named(("scale",), 1)
+            uv = self.fit(pin(named(("uv", "coord"), 1 - scale)) or self.uvs(0), 2)
+            sc = self.fit(pin(scale, self.const(1.0)), 2)
+            return self.tmp("(%s - 0.5) * %s + 0.5" % (par(uv.e), par(sc.e)), 2)
+        if name == "Sprite_Capsule":
+            if self.mode != "ps":
+                said("position offset left at 0 (APPROXIMATED)")
+                return self.const(0.0)
+            said("replaced by a thin soft streak along the sprite (APPROXIMATED, width guessed)")
+            uv = self.uvs(0)
+            return self.tmp("(%s - float2(0.5, 0.5)) * float2(1.0, 4.0) + 0.5" % par(uv.e), 2)
+        if name == "CameraDepthFade":
+            old = next((v for v in (pin(i) for i in range(len(pins))) if v is not None), None)
+            if old is None:
+                said("replaced by 1 (no fade)")
+                return self.const(1.0)
+            said("kept as before, but 0 or less now means no fade so it cannot hide the effect")
+            v = self.mask(old, [0])
+            return self.tmp("(%s > 0.0) ? %s : 1.0" % (par(v.e), par(v.e)), 1)
         if name == "Blend_Lighten":
             said("rebuilt as max(Base, Blend)")
             return self.call2("max", pin(0, self.const(0.0)), pin(1, self.const(0.0)))
@@ -1257,6 +1300,7 @@ class Translator:
         if name in ("Near_Camera_Fade", "AxisAlignedFresnel", "GeneratedBand"):
             said("replaced by 1 (no fade)")
             return self.const(1.0)
+        self.note("function %s inputs, in order: %s" % (name, ", ".join("%s%s" % (x.get("InputName") or "?", "" if linked(x) else " (not wired)") for x in pins) or "none"))
         for i in range(len(pins)):
             v = pin(i)
             if v is not None:
