@@ -449,6 +449,7 @@ function launchTypeServer() {
     noGameReason = ''
     try {
       child = spawn(helper, ['--serve', '--archive', archive || '', '--cache', gameDir, '--port', String(bridgePort()), ...versionArgs(), ...looseArgs()], { windowsHide: true })
+      easeOff(child)
     } catch (e) {
       setApi('off', '')
       finish(false)
@@ -775,6 +776,7 @@ function runEngine(args, extraEnv) {
     }
     try {
       child = spawn(cmd, pre.concat(args), { env, windowsHide: true })
+      easeOff(child)
     } catch (e) {
       send('engine:log', 'could not start the engine: ' + e.message + '\n')
       resolve({ code: -1, output })
@@ -1814,6 +1816,7 @@ ipcMain.handle('files:build', async () => {
     let child
     try {
       child = spawn(helper, args, { windowsHide: true })
+      easeOff(child)
     } catch (e) {
       resolve({ ok: false, error: 'spawn' })
       return
@@ -2056,6 +2059,12 @@ function syncTree(from, to, accept) {
     if (d.isDirectory()) syncTree(a, b, accept)
     else if (!accept || accept(d.name)) copyIfChanged(a, b)
   }
+}
+
+// Loading and converting run just below normal priority, so the rest of the PC stays responsive
+function easeOff(child) {
+  const os = require('os')
+  try { if (child.pid) os.setPriority(child.pid, os.constants.priority.PRIORITY_BELOW_NORMAL) } catch (e) {}
 }
 
 function runUnity(exe, args) {
@@ -3085,6 +3094,7 @@ function quietEngine(args) {
     let output = ''
     let child
     try { child = spawn(cmd, pre.concat(args), { env, windowsHide: true }) } catch (e) { return resolve(e.message) }
+    easeOff(child)
     const timer = setTimeout(() => child.kill(), 180000)
     const onData = d => { output += d.toString('utf8') }
     child.stdout.on('data', onData)
