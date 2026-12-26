@@ -1585,7 +1585,7 @@ ipcMain.handle('account:signin', () => new Promise(resolve => {
             const r = await fetch('https://discord.com/api/v10/users/@me', { headers: { Authorization: 'Bearer ' + d.token, 'User-Agent': 'FortniteUnityConverter' }, signal: AbortSignal.timeout(15000) })
             if (r.ok) {
               const prof = discordProfile(await r.json())
-              if (relaySecret) prof.proof = accountProof(prof.id)
+              prof.ticket = await relayTicket(d.token)
               settings.account = prof
               store.save(settingsFile, settings)
               ok = true
@@ -1712,10 +1712,20 @@ function getRelayFingerprint() {
   return relayFingerprint
 }
 
-// Written at Discord sign-in. An account ID typed into the settings file by hand has no matching proof
-// and is not sent, so nobody can pose as the owner or a friend that way
-function accountProof(id) {
-  return crypto.createHmac('sha256', relaySecret).update('account:' + getRelayFingerprint() + ':' + id).digest('hex')
+// At Discord sign-in the status service asks Discord who the token belongs to and hands back a ticket.
+// Without that ticket an account ID is ignored, so nobody can pose as the owner or a friend
+async function relayTicket(token) {
+  if (!relaySecret) return ''
+  try {
+    const res = await relayPost(RELAY_URL.replace('/sync', '/link'), { fingerprint: getRelayFingerprint(), token })
+    return res.ok ? String((await res.json()).ticket || '') : ''
+  } catch (e) { return '' }
+}
+
+function relayPost(url, data) {
+  const body = JSON.stringify(data)
+  const sig = crypto.createHmac('sha256', relaySecret).update(body).digest('hex')
+  return fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', 'x-r-sig': sig }, body, signal: AbortSignal.timeout(8000) })
 }
 
 const RELAY_TICK = 1500
@@ -1739,11 +1749,9 @@ async function doRelaySync() {
   relayBusy = true
   try {
     const a = settings.account
-    const account = a && a.proof === accountProof(a.id) ? { id: a.id, name: a.name, avatar: a.avatar } : undefined
+    const account = a && a.ticket ? { id: a.id, name: a.name, avatar: a.avatar, ticket: a.ticket } : undefined
     const attestHash = crypto.createHash('sha256').update(fs.readFileSync(__filename)).digest('hex')
-    const payload = JSON.stringify({ fingerprint: getRelayFingerprint(), buildVersion: appVer(), attestHash, account })
-    const sig = crypto.createHmac('sha256', relaySecret).update(payload).digest('hex')
-    const res = await fetch(RELAY_URL, { method: 'POST', headers: { 'content-type': 'application/json', 'x-r-sig': sig }, body: payload, signal: AbortSignal.timeout(8000) })
+    const res = await relayPost(RELAY_URL, { fingerprint: getRelayFingerprint(), buildVersion: appVer(), attestHash, account })
     if (!res.ok) throw Object.assign(new Error('HTTP ' + res.status), { answered: true })
     const j = await res.json()
     relayFails = 0
